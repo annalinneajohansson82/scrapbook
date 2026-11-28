@@ -8,8 +8,10 @@ import {
 } from "./api/client";
 import { PaperBackdrop } from "./components/canvas/PaperBackdrop";
 import { TopBar } from "./components/chrome/TopBar";
+import { LibraryDrawer } from "./components/library/LibraryDrawer";
 import "./styles/tokens.css";
 import "./styles/canvas.css";
+import "./styles/library.css";
 
 const ACTIVE_BOARD_STORAGE_KEY = "scrapbook.activeBoardId";
 const DEFAULT_BOARD_NAME = "My First Spread";
@@ -41,6 +43,8 @@ export interface AppProps {
 export function App({ api = defaultApiClient }: AppProps) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [activeDetail, setActiveDetail] = useState<BoardDetailResponse | null>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryCount, setLibraryCount] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -188,6 +192,9 @@ export function App({ api = defaultApiClient }: AppProps) {
         onCreateBoard={handleCreateBoard}
         onRenameBoard={handleRenameBoard}
         onDeleteBoard={handleDeleteBoard}
+        libraryOpen={libraryOpen}
+        libraryCount={libraryCount}
+        onToggleLibrary={() => setLibraryOpen((prev) => !prev)}
       />
 
       <PaperBackdrop pageBackground={pageBackground}>
@@ -200,6 +207,13 @@ export function App({ api = defaultApiClient }: AppProps) {
             </div>
           )}
       </PaperBackdrop>
+
+      <LibraryDrawer
+        api={api}
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        onCountChange={setLibraryCount}
+      />
 
       {error && (
         <div role="alert" className="va-error-toast">

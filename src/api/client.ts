@@ -2,14 +2,32 @@ import type {
   Board,
   BoardElement,
   CreateBoardInput,
+  LibraryItem,
+  LibraryListResponse,
+  LibraryQuery,
   Placement,
   UpdateBoardInput,
+  UpdateLibraryItemInput,
 } from "../../shared/schemas";
 
 export interface BoardDetailResponse {
   board: Board;
   placements: Placement[];
   elements: BoardElement[];
+}
+
+export interface UploadLibraryOptions {
+  title?: string;
+  tags?: string[];
+  boardId?: string;
+  x?: number;
+  y?: number;
+}
+
+export interface UploadLibraryResponse {
+  item: LibraryItem;
+  items: LibraryItem[];
+  placements?: Placement[];
 }
 
 export class ApiError extends Error {
@@ -34,10 +52,11 @@ export function createApiClient(options?: ApiClientOptions) {
   const baseUrl = (options?.baseUrl ?? "").replace(/\/+$/, "");
 
   async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+    const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData;
     const res = await fetcher(`${baseUrl}${path}`, {
       ...init,
       headers: {
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(init?.body && !isFormData ? { "Content-Type": "application/json" } : {}),
         ...(init?.headers ?? {}),
       },
     });
@@ -81,6 +100,56 @@ export function createApiClient(options?: ApiClientOptions) {
     async deleteBoard(id: string): Promise<{ deleted: true; id: string }> {
       return requestJson<{ deleted: true; id: string }>(
         `/api/v1/boards/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async listLibrary(query?: Partial<LibraryQuery>): Promise<LibraryListResponse> {
+      const params = new URLSearchParams();
+      if (query?.q) params.set("q", query.q);
+      if (query?.tag) params.set("tag", query.tag);
+      if (query?.cursor) params.set("cursor", query.cursor);
+      if (query?.limit !== undefined) params.set("limit", String(query.limit));
+      if (query?.updatedSince) params.set("updatedSince", query.updatedSince);
+      const qs = params.toString();
+      return requestJson<LibraryListResponse>(`/api/v1/library${qs ? `?${qs}` : ""}`);
+    },
+
+    async uploadLibraryFiles(
+      files: File[],
+      options?: UploadLibraryOptions,
+    ): Promise<UploadLibraryResponse> {
+      const form = new FormData();
+      for (const file of files) {
+        form.append("file", file);
+      }
+      if (options?.title) form.append("title", options.title);
+      if (options?.tags && options.tags.length > 0) {
+        form.append("tags", JSON.stringify(options.tags));
+      }
+      if (options?.boardId) form.append("boardId", options.boardId);
+      if (options?.x !== undefined) form.append("x", String(options.x));
+      if (options?.y !== undefined) form.append("y", String(options.y));
+
+      return requestJson<UploadLibraryResponse>("/api/v1/library/upload", {
+        method: "POST",
+        body: form,
+      });
+    },
+
+    async updateLibraryItem(
+      id: string,
+      input: UpdateLibraryItemInput,
+    ): Promise<LibraryItem> {
+      return requestJson<LibraryItem>(`/api/v1/library/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
+    },
+
+    async deleteLibraryItem(id: string): Promise<{ deleted: true; id: string }> {
+      return requestJson<{ deleted: true; id: string }>(
+        `/api/v1/library/${encodeURIComponent(id)}`,
         { method: "DELETE" },
       );
     },
