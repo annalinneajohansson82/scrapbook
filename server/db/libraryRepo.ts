@@ -197,7 +197,7 @@ export function createLibraryRepo(db: DatabaseSync) {
       const now = input.createdAt ?? new Date().toISOString();
       const updatedAt = input.updatedAt ?? now;
 
-      db.exec("BEGIN");
+      db.exec("SAVEPOINT library_create_item");
       try {
         db.prepare(
           `INSERT INTO library_items (
@@ -223,9 +223,10 @@ export function createLibraryRepo(db: DatabaseSync) {
           attachTags(id, input.tags, now);
         }
 
-        db.exec("COMMIT");
+        db.exec("RELEASE SAVEPOINT library_create_item");
       } catch (err) {
-        db.exec("ROLLBACK");
+        db.exec("ROLLBACK TO SAVEPOINT library_create_item");
+        db.exec("RELEASE SAVEPOINT library_create_item");
         throw err;
       }
 

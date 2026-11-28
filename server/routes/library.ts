@@ -15,6 +15,7 @@ import type { MediaStore } from "../media/mediaStore";
 export interface LibraryRouterDeps {
   libraryRepo: LibraryRepo;
   mediaStore: MediaStore;
+  boardExists?: (boardId: string) => boolean;
   onUploadedPlacement?: (input: {
     boardId: string;
     libraryItem: LibraryItem;
@@ -62,7 +63,7 @@ function isFileLike(value: unknown): value is File {
 }
 
 export function createLibraryRouter(deps: LibraryRouterDeps) {
-  const { libraryRepo, mediaStore, onUploadedPlacement } = deps;
+  const { libraryRepo, mediaStore, boardExists, onUploadedPlacement } = deps;
   const router = new Hono();
 
   router.get("/", (c) => {
@@ -129,6 +130,10 @@ export function createLibraryRouter(deps: LibraryRouterDeps) {
     const x = typeof rawX === "string" && rawX.trim() !== "" ? Number(rawX) : undefined;
     const y = typeof rawY === "string" && rawY.trim() !== "" ? Number(rawY) : undefined;
 
+    if (boardId && boardExists && !boardExists(boardId)) {
+      return c.json({ error: "Board not found" }, 404);
+    }
+
     const createdItems: LibraryItem[] = [];
     const createdPlacements: unknown[] = [];
 
@@ -159,6 +164,10 @@ export function createLibraryRouter(deps: LibraryRouterDeps) {
           });
           if (placement) {
             createdPlacements.push(placement);
+            const refreshed = libraryRepo.getItemById(item.id);
+            if (refreshed) {
+              createdItems[createdItems.length - 1] = refreshed;
+            }
           }
         }
       } catch (err) {

@@ -473,6 +473,30 @@ export function useBoardData(api: ApiClient) {
     [activeDetail, updatePlacementsBatch],
   );
 
+  const appendPlacementsLocal = useCallback((created: PlacementWithItem[]) => {
+    if (created.length === 0) return;
+    const targetBoardId = created[0].boardId;
+    setActiveDetail((prev) => {
+      if (!prev || prev.board.id !== targetBoardId) return prev;
+      const existingIds = new Set(prev.placements.map((p) => p.id));
+      const added = created.filter((p) => !existingIds.has(p.id));
+      if (added.length === 0) return prev;
+      const nextPlacements = [...prev.placements, ...added];
+      return {
+        ...prev,
+        board: { ...prev.board, placementCount: nextPlacements.length },
+        placements: nextPlacements,
+      };
+    });
+    setBoards((prev) =>
+      prev.map((b) =>
+        b.id === targetBoardId
+          ? { ...b, placementCount: (b.placementCount ?? 0) + created.length }
+          : b,
+      ),
+    );
+  }, []);
+
   const createElement = useCallback(
     async (input: CreateBoardElementInput) => {
       const boardId = activeDetail?.board.id;
@@ -667,6 +691,7 @@ export function useBoardData(api: ApiClient) {
     deleteBoard,
     reloadActiveBoard,
     createPlacement,
+    appendPlacementsLocal,
     patchPlacementLocal,
     patchPlacementsLocalBatch,
     updatePlacement,

@@ -1,0 +1,118 @@
+/* Board Section Elements */
+.sections-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+}
+
+.canvas-section {
+  position: absolute;
+  border-radius: 12px;
+  background: rgba(128, 128, 128, 0.04);
+  cursor: move;
+  user-select: none;
+}
+
+.canvas-section.selected {
+  outline: 2px solid var(--va-accent);
+  outline-offset: 2px;
+}
+
+.canvas-section.editing {
+  user-select: text;
+}
+
+.canvas-section-svg-border {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* 5 Heading Looks */
+.canvas-section-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: text;
+  z-index: 2;
+}
+
+.canvas-section-label.label-tape {
+  top: -16px;
+  left: 16px;
+  padding: 3px 14px;
+  border-radius: 2px;
+  background: rgba(242, 204, 143, 0.84);
+  color: #2a2118 !important;
+  transform: rotate(-1.4deg);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.canvas-section-label.label-pill {
+  top: -32px;
+  left: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.18);
+}
+
+.canvas-section-label.label-tab {
+  top: -28px;
+  left: 12px;
+  padding: 4px 14px 3px;
+  border-radius: 8px 8px 0 0;
+  border: 1.5px solid currentColor;
+  border-bottom: none;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.canvas-section-label.label-underline {
+  top: -32px;
+  left: 4px;
+  padding: 2px 4px;
+  background: transparent;
+  border-bottom: 2px solid currentColor;
+  border-radius: 0;
+}
+
+.canvas-section-label.label-plain {
+  top: -30px;
+  left: 4px;
+  padding: 2px 4px;
+  background: transparent;
+}
+
+.canvas-section-label-text {
+  display: inline-block;
+  min-width: 1ch;
+}
+
+.canvas-section-label-input {
+  margin: 0;
+  padding: 0 2px;
+  border: none;
+  border-bottom: 1.5px solid var(--va-accent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  outline: none;
+  min-width: 90px;
+}
+
+/* Draft preview while drawing a new Section */
+.canvas-section-draft {
+  position: absolute;
+  border-radius: 12px;
+  border: 2px dashed var(--va-accent);
+  background: rgba(99, 102, 241, 0.08);
+  pointer-events: none;
+  z-index: 30;
+}

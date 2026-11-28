@@ -4,11 +4,13 @@ import { openDatabase } from "./db/connection";
 import { createBoardsRepo } from "./db/boardsRepo";
 import { createElementsRepo } from "./db/elementsRepo";
 import { createLibraryRepo } from "./db/libraryRepo";
-import { createPlacementsRepo, PlacementReferenceError } from "./db/placementsRepo";
+import { createPlacementsRepo } from "./db/placementsRepo";
 import { LocalDiskMediaStore } from "./media/localMediaStore";
 import type { MediaStore } from "./media/mediaStore";
 import { defaultAuthMiddleware, type AuthMiddleware } from "./middleware/auth";
 import { createBoardsRouter } from "./routes/boards";
+import { createBookmarkletRouter } from "./routes/bookmarklet";
+import { createCaptureRouter } from "./routes/capture";
 import { createBoardElementsRouter, createElementsRouter } from "./routes/elements";
 import { createLibraryRouter } from "./routes/library";
 import { createMediaRouter } from "./routes/media";
@@ -62,28 +64,33 @@ export function createApp(options: CreateAppOptions): AppInstance {
     createLibraryRouter({
       libraryRepo,
       mediaStore,
+      boardExists: (boardId) => Boolean(boardsRepo.getBoardById(boardId)),
       onUploadedPlacement: ({ boardId, libraryItem, x, y }) => {
-        try {
-          return placementsRepo.createPlacement(boardId, {
-            libraryItemId: libraryItem.id,
-            x: x ?? 120,
-            y: y ?? 120,
-            rotation: 0,
-            frame: "none",
-            boardNote: "",
-            captionFont: "hand",
-            captionSizePt: 15,
-          });
-        } catch (err) {
-          if (err instanceof PlacementReferenceError) {
-            return null;
-          }
-          throw err;
-        }
+        return placementsRepo.createPlacement(boardId, {
+          libraryItemId: libraryItem.id,
+          x: x ?? 120,
+          y: y ?? 120,
+          rotation: 0,
+          frame: "none",
+          boardNote: "",
+          captionFont: "hand",
+          captionSizePt: 15,
+        });
       },
     }),
   );
   app.route("/api/v1/media", createMediaRouter(mediaStore));
+  app.route(
+    "/api/v1/capture",
+    createCaptureRouter({
+      db,
+      libraryRepo,
+      placementsRepo,
+      mediaStore,
+      fetcher,
+    }),
+  );
+  app.route("/api/v1/bookmarklet", createBookmarkletRouter());
 
   return {
     app,
