@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LibraryItem } from "../shared/schemas";
+import type { LibraryItem, NotePayload } from "../shared/schemas";
 import { DARK_INK, DEFAULT_PAGE_BACKGROUND, LIGHT_INK } from "../shared/tokens";
 import { isBoardDark } from "../shared/domain/inkAdaptation";
 import { defaultApiClient, type ApiClient, type CaptureResponse } from "./api/client";
 import { BoardCanvas } from "./components/canvas/BoardCanvas";
-import { PastedNotesLayer } from "./components/canvas/PastedNotesLayer";
+import { PlacementFrameControls } from "./components/canvas/PlacementFrameControls";
+import { PlacementNode } from "./components/canvas/PlacementNode";
+import {
+  NoteContextControls,
+  NotesLayer,
+  type NoteBoardElement,
+} from "./components/canvas/NoteNode";
 import { ContextBar } from "./components/chrome/ContextBar";
 import { LeftToolbar, type CanvasTool } from "./components/chrome/LeftToolbar";
 import { TopBar } from "./components/chrome/TopBar";
@@ -20,8 +26,14 @@ import { useSelection } from "./state/useSelection";
 import { computeDefaultCardSize, getViewportCenterWorld, type Point } from "./utils/coords";
 import "./styles/tokens.css";
 import "./styles/canvas.css";
+import "./styles/frames.css";
 import "./styles/library.css";
 import "./styles/modals.css";
+import "./styles/notes.css";
+
+const ENABLED_TOOLS: CanvasTool[] = ["select", "pan", "note"];
+const DEFAULT_NOTE_WIDTH = 220;
+const DEFAULT_NOTE_HEIGHT = 130;
 
 export interface AppProps {
   api?: ApiClient;
@@ -43,11 +55,17 @@ export function App({ api = defaultApiClient }: AppProps) {
     reloadActiveBoard,
     createPlacement,
     appendPlacementsLocal,
-    appendElementLocal,
     patchPlacementsLocalBatch,
+    updatePlacement,
     updatePlacementsBatch,
     deletePlacements,
     reorderPlacements,
+    createElement,
+    patchElementLocal,
+    updateElement,
+    deleteElements,
+    reorderElements,
+    promoteNoteElement,
   } = useBoardData(api);
 
   const { camera, zoomIn, zoomOut, resetCamera, zoomAtPoint, panBy } = useCanvasCamera();
@@ -62,12 +80,15 @@ export function App({ api = defaultApiClient }: AppProps) {
   } = useSelection();
 
   const [activeTool, setActiveTool] = useState<CanvasTool>("select");
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [editingCaptionPlacementId, setEditingCaptionPlacementId] = useState<string | null>(null);
+  const [cropAdjustPlacementId, setCropAdjustPlacementId] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -88,6 +109,34 @@ export function App({ api = defaultApiClient }: AppProps) {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      editingCaptionPlacementId &&
+      !selectedPlacementIds.includes(editingCaptionPlacementId)
+    ) {
+      setEditingCaptionPlacementId(null);
+    }
+    if (cropAdjustPlacementId && !selectedPlacementIds.includes(cropAdjustPlacementId)) {
+      setCropAdjustPlacementId(null);
+    }
+  }, [cropAdjustPlacementId, editingCaptionPlacementId, selectedPlacementIds]);
+
+  const handleStartEditCaption = useCallback(
+    (placementId: string) => {
+      selectOnly("placement", placementId);
+      setEditingCaptionPlacementId(placementId);
+    },
+    [selectOnly],
+  );
+
+  const handleCommitCaption = useCallback(
+    (placementId: string, boardNote: string) => {
+      setEditingCaptionPlacementId(null);
+      void updatePlacement(placementId, { boardNote });
+    },
+    [updatePlacement],
+  );
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -119,6 +168,7 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const handleSelectBoard = useCallback(
     async (boardId: string) => {
+      setEditingNoteId(null);
       clearSelection();
       await selectBoard(boardId);
     },
@@ -127,6 +177,7 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const handleCreateBoard = useCallback(
     async (name: string) => {
+      setEditingNoteId(null);
       clearSelection();
       await createBoard(name);
     },
@@ -135,6 +186,7 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const handleDeleteBoard = useCallback(
     async (boardId: string) => {
+      setEditingNoteId(null);
       clearSelection();
       await deleteBoard(boardId);
     },
@@ -251,33 +303,29 @@ export function App({ api = defaultApiClient }: AppProps) {
   const handlePasteText = useCallback(
     async (text: string) => {
       if (!activeBoard) return;
-      setError(null);
-      try {
-        const center = getViewportCenter();
-        const defaultInk = isBoardDark(pageBackground) ? LIGHT_INK : DARK_INK;
-        const created = await api.createBoardElement(activeBoard.id, {
-          kind: "note",
-          payload: {
-            x: Math.round(center.x - 110),
-            y: Math.round(center.y - 80),
-            w: 220,
-            h: 160,
-            rotation: 0,
-            text,
-            font: "hand",
-            fontSizePt: 18,
-            textColor: DARK_INK,
-            bgColor: isBoardDark(pageBackground) ? "#1e2028" : "#fef3c7",
-            ...(isBoardDark(pageBackground) ? { textColor: defaultInk } : {}),
-          },
-        });
-        appendElementLocal(created);
+      const center = getViewportCenter();
+      const dark = isBoardDark(pageBackground);
+      const created = await createElement({
+        kind: "note",
+        payload: {
+          x: Math.round(center.x - DEFAULT_NOTE_WIDTH / 2),
+          y: Math.round(center.y - DEFAULT_NOTE_HEIGHT / 2),
+          w: DEFAULT_NOTE_WIDTH,
+          h: Math.max(DEFAULT_NOTE_HEIGHT, 150),
+          rotation: 0,
+          text,
+          font: "hand",
+          fontSizePt: 18,
+          textColor: dark ? LIGHT_INK : DARK_INK,
+          bgColor: dark ? "#1e2028" : "#fef3c7",
+        },
+      });
+      if (created) {
+        selectOnly("note", created.id);
         showToast("Pasted note onto Board");
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to paste note");
       }
     },
-    [activeBoard, api, appendElementLocal, getViewportCenter, pageBackground, setError, showToast],
+    [activeBoard, createElement, getViewportCenter, pageBackground, selectOnly, showToast],
   );
 
   const handleDropFilesOnCanvas = useCallback(
@@ -322,10 +370,68 @@ export function App({ api = defaultApiClient }: AppProps) {
     onPasteText: handlePasteText,
   });
 
+  const noteElements = useMemo(
+    () => elements.filter((el): el is NoteBoardElement => el.kind === "note"),
+    [elements],
+  );
+
   const selectedPlacements = useMemo(() => {
     const idSet = new Set(selectedPlacementIds);
     return placements.filter((p) => idSet.has(p.id));
   }, [placements, selectedPlacementIds]);
+
+  const selectedElementIds = useMemo(
+    () => selectedItems.filter((item) => item.kind !== "placement").map((item) => item.id),
+    [selectedItems],
+  );
+
+  const handleClearSelection = useCallback(() => {
+    setEditingNoteId(null);
+    clearSelection();
+  }, [clearSelection]);
+
+  const handleCanvasToolPointerDown = useCallback(
+    (tool: CanvasTool, worldPoint: Point) => {
+      if (tool !== "note") return;
+      void (async () => {
+        const created = await createElement({
+          kind: "note",
+          payload: {
+            x: Math.round(worldPoint.x - DEFAULT_NOTE_WIDTH / 2),
+            y: Math.round(worldPoint.y - DEFAULT_NOTE_HEIGHT / 2),
+            w: DEFAULT_NOTE_WIDTH,
+            h: DEFAULT_NOTE_HEIGHT,
+            rotation: 0,
+            text: "",
+            font: "hand",
+            fontSizePt: 20,
+            textColor: DARK_INK,
+            bgColor: "#fef3c7",
+          },
+        });
+        if (created) {
+          selectOnly("note", created.id);
+          setEditingNoteId(created.id);
+          setActiveTool("select");
+        }
+      })();
+    },
+    [createElement, selectOnly],
+  );
+
+  const handlePreviewNote = useCallback(
+    (id: string, payloadPatch: Partial<NotePayload>) => {
+      patchElementLocal(id, { payload: payloadPatch });
+    },
+    [patchElementLocal],
+  );
+
+  const handleCommitNote = useCallback(
+    async (id: string, payloadPatch: Partial<NotePayload>) => {
+      await updateElement(id, { payload: payloadPatch });
+    },
+    [updateElement],
+  );
 
   const handleRemovePlacements = useCallback(
     async (ids: string[]) => {
@@ -333,6 +439,15 @@ export function App({ api = defaultApiClient }: AppProps) {
       await deletePlacements(ids);
     },
     [clearSelection, deletePlacements],
+  );
+
+  const handleRemoveElements = useCallback(
+    async (ids: string[]) => {
+      setEditingNoteId(null);
+      clearSelection();
+      await deleteElements(ids);
+    },
+    [clearSelection, deleteElements],
   );
 
   useEffect(() => {
@@ -346,15 +461,20 @@ export function App({ api = defaultApiClient }: AppProps) {
       if (isEditableTarget(e.target)) return;
 
       if (e.key === "Delete" || e.key === "Backspace") {
-        if (selectedPlacementIds.length > 0) {
+        if (selectedPlacementIds.length > 0 || selectedElementIds.length > 0) {
           e.preventDefault();
-          void handleRemovePlacements(selectedPlacementIds);
+          if (selectedPlacementIds.length > 0) {
+            void handleRemovePlacements(selectedPlacementIds);
+          }
+          if (selectedElementIds.length > 0) {
+            void handleRemoveElements(selectedElementIds);
+          }
         }
         return;
       }
 
       if (e.key === "Escape") {
-        clearSelection();
+        handleClearSelection();
         return;
       }
 
@@ -369,7 +489,13 @@ export function App({ api = defaultApiClient }: AppProps) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [clearSelection, handleRemovePlacements, selectedPlacementIds]);
+  }, [
+    handleClearSelection,
+    handleRemoveElements,
+    handleRemovePlacements,
+    selectedElementIds,
+    selectedPlacementIds,
+  ]);
 
   return (
     <main className="scrapbook-shell">
@@ -416,9 +542,67 @@ export function App({ api = defaultApiClient }: AppProps) {
         onBringForward={(ids) => void reorderPlacements(ids, "forward")}
         onSendBackward={(ids) => void reorderPlacements(ids, "backward")}
         onRemovePlacements={(ids) => void handleRemovePlacements(ids)}
+        renderPlacementControls={(placement) => (
+          <PlacementFrameControls
+            placement={placement}
+            editingCaption={editingCaptionPlacementId === placement.id}
+            cropOpen={cropAdjustPlacementId === placement.id}
+            onUpdatePlacement={(id, input) => void updatePlacement(id, input)}
+            onStartEditCaption={handleStartEditCaption}
+            onSetCropOpen={(open) => setCropAdjustPlacementId(open ? placement.id : null)}
+          />
+        )}
+        renderElementControls={(items) => {
+          if (items.length === 1 && items[0].kind === "note") {
+            const note = noteElements.find((n) => n.id === items[0].id);
+            if (!note) return null;
+            return (
+              <NoteContextControls
+                note={note}
+                pageBackground={pageBackground}
+                onUpdateNote={(id, patch) => void handleCommitNote(id, patch)}
+                onBringForward={(id) => void reorderElements([id], "forward")}
+                onSendBackward={(id) => void reorderElements([id], "backward")}
+                onPromoteNote={async (id) => {
+                  await promoteNoteElement(id);
+                }}
+                onRemoveNote={(id) => void handleRemoveElements([id])}
+              />
+            );
+          }
+
+          if (items.length > 1) {
+            return (
+              <>
+                <span className="va-context-title">{items.length} selected</span>
+                <span className="va-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="va-pill-btn danger"
+                  onClick={() => {
+                    if (selectedPlacementIds.length > 0) {
+                      void handleRemovePlacements(selectedPlacementIds);
+                    }
+                    if (selectedElementIds.length > 0) {
+                      void handleRemoveElements(selectedElementIds);
+                    }
+                  }}
+                >
+                  Remove
+                </button>
+              </>
+            );
+          }
+
+          return null;
+        }}
       />
 
-      <LeftToolbar activeTool={activeTool} onSelectTool={setActiveTool} />
+      <LeftToolbar
+        activeTool={activeTool}
+        onSelectTool={setActiveTool}
+        enabledTools={ENABLED_TOOLS}
+      />
 
       <BoardCanvas
         viewportRef={viewportRef}
@@ -431,13 +615,48 @@ export function App({ api = defaultApiClient }: AppProps) {
         onSelectOnly={selectOnly}
         onToggleSelect={toggleSelect}
         onSelectMany={selectMany}
-        onClearSelection={clearSelection}
+        onClearSelection={handleClearSelection}
         onPanBy={panBy}
         onZoomAtPoint={zoomAtPoint}
         onPreviewPlacements={patchPlacementsLocalBatch}
         onCommitPlacements={updatePlacementsBatch}
         onDropFiles={(files, worldPoint) => void handleDropFilesOnCanvas(files, worldPoint)}
-        notesLayer={<PastedNotesLayer elements={elements} />}
+        renderPlacementNode={({
+          placement,
+          selected,
+          onPointerDownMove,
+          onPointerDownResize,
+          onPointerDownRotate,
+        }) => (
+          <PlacementNode
+            placement={placement}
+            selected={selected}
+            onPointerDownMove={onPointerDownMove}
+            onPointerDownResize={onPointerDownResize}
+            onPointerDownRotate={onPointerDownRotate}
+            editingCaption={editingCaptionPlacementId === placement.id}
+            onStartEditCaption={(p) => handleStartEditCaption(p.id)}
+            onCommitCaption={handleCommitCaption}
+            onCancelEditCaption={() => setEditingCaptionPlacementId(null)}
+          />
+        )}
+        onCanvasToolPointerDown={handleCanvasToolPointerDown}
+        notesLayer={
+          <NotesLayer
+            notes={noteElements}
+            camera={camera}
+            viewportRef={viewportRef}
+            activeTool={activeTool}
+            editingNoteId={editingNoteId}
+            isSelected={isSelected}
+            onSelectOnly={selectOnly}
+            onToggleSelect={toggleSelect}
+            onStartEdit={setEditingNoteId}
+            onStopEdit={() => setEditingNoteId(null)}
+            onPreviewNote={handlePreviewNote}
+            onCommitNote={handleCommitNote}
+          />
+        }
         emptyHint={
           activeBoard &&
           placements.length === 0 &&

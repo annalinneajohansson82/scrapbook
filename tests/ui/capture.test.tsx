@@ -175,7 +175,7 @@ describe("Capture, Global Paste, Canvas File Drop & Bookmarklet UI Seam", () => 
     });
 
     // 4) Paste while focused inside an <input> or [contenteditable] is ignored by global paste
-    await user.click(screen.getByRole("button", { name: /library/i }));
+    await user.click(screen.getByRole("button", { name: /^library\s*\(/i }));
     const drawer = screen.getByRole("complementary", { name: /library/i });
     const searchInput = within(drawer).getByRole("searchbox", { name: /search library/i });
     searchInput.focus();

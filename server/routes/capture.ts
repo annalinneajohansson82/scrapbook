@@ -1,10 +1,7 @@
-import crypto from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { Hono, type Context } from "hono";
 import {
-  BoardElementSchema,
   CapturePayloadSchema,
-  CreateBoardElementSchema,
   type LibraryItem,
   type PlacementWithItem,
 } from "../../shared/schemas";
@@ -160,63 +157,6 @@ export function createCaptureRouter(deps: CaptureRouterDeps) {
       },
       201,
     );
-  });
-
-  return router;
-}
-
-/**
- * Minimal schema-compatible POST /api/v1/boards/:id/elements fallback for
- * clipboard plain-text paste (Board Note creation) before Ticket 06 merges.
- */
-export function createCaptureBoardElementsRouter(db: DatabaseSync) {
-  const router = new Hono();
-
-  router.post("/:id/elements", async (c) => {
-    const boardId = c.req.param("id");
-    if (!boardExists(db, boardId)) {
-      return c.json({ error: "Board not found" }, 404);
-    }
-
-    const raw = await c.req.json().catch(() => null);
-    const parsed = CreateBoardElementSchema.safeParse(raw);
-    if (!parsed.success) {
-      return c.json(
-        { error: "Invalid board element payload", details: parsed.error.flatten() },
-        400,
-      );
-    }
-
-    const zRow = db
-      .prepare(
-        `SELECT MAX(max_z) AS top_z FROM (
-           SELECT COALESCE(MAX(z), 0) AS max_z FROM placements WHERE board_id = ?
-           UNION ALL
-           SELECT COALESCE(MAX(z), 0) AS max_z FROM board_elements WHERE board_id = ?
-         )`,
-      )
-      .get(boardId, boardId) as { top_z: number | null } | undefined;
-
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    const z = parsed.data.z ?? Number(zRow?.top_z ?? 0) + 1;
-
-    db.prepare(
-      `INSERT INTO board_elements (id, board_id, kind, z, payload, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, boardId, parsed.data.kind, z, JSON.stringify(parsed.data.payload), now, now);
-
-    const created = BoardElementSchema.parse({
-      id,
-      boardId,
-      kind: parsed.data.kind,
-      z,
-      payload: parsed.data.payload,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    return c.json(created, 201);
   });
 
   return router;

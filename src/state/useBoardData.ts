@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   Board,
   BoardElement,
+  CreateBoardElementInput,
   CreatePlacementInput,
   PlacementWithItem,
+  UpdateBoardElementInput,
   UpdatePlacementInput,
 } from "../../shared/schemas";
 import type { ApiClient, BoardDetailResponse } from "../api/client";
@@ -390,16 +392,182 @@ export function useBoardData(api: ApiClient) {
     );
   }, []);
 
-  const appendElementLocal = useCallback((element: BoardElement) => {
-    setActiveDetail((prev) => {
-      if (!prev || prev.board.id !== element.boardId) return prev;
-      if (prev.elements.some((el) => el.id === element.id)) return prev;
-      return {
-        ...prev,
-        elements: [...prev.elements, element],
-      };
-    });
-  }, []);
+  const createElement = useCallback(
+    async (input: CreateBoardElementInput) => {
+      const boardId = activeDetail?.board.id;
+      if (!boardId) return null;
+      setError(null);
+      try {
+        const created = await api.createElement(boardId, input);
+        setActiveDetail((prev) => {
+          if (!prev || prev.board.id !== boardId) return prev;
+          return {
+            ...prev,
+            elements: [...prev.elements, created],
+          };
+        });
+        return created;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to create board element");
+        return null;
+      }
+    },
+    [activeDetail?.board.id, api],
+  );
+
+  const patchElementLocal = useCallback(
+    (id: string, patch: { z?: number; payload?: Record<string, unknown> }) => {
+      setActiveDetail((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          elements: prev.elements.map((el) => {
+            if (el.id !== id) return el;
+            return {
+              ...el,
+              ...(patch.z !== undefined ? { z: patch.z } : {}),
+              ...(patch.payload ? { payload: { ...el.payload, ...patch.payload } } : {}),
+            } as BoardElement;
+          }),
+        };
+      });
+    },
+    [],
+  );
+
+  const patchElementsLocalBatch = useCallback(
+    (patches: Array<{ id: string; patch: { z?: number; payload?: Record<string, unknown> } }>) => {
+      const byId = new Map(patches.map((entry) => [entry.id, entry.patch]));
+      setActiveDetail((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          elements: prev.elements.map((el) => {
+            const patch = byId.get(el.id);
+            if (!patch) return el;
+            return {
+              ...el,
+              ...(patch.z !== undefined ? { z: patch.z } : {}),
+              ...(patch.payload ? { payload: { ...el.payload, ...patch.payload } } : {}),
+            } as BoardElement;
+          }),
+        };
+      });
+    },
+    [],
+  );
+
+  const updateElement = useCallback(
+    async (id: string, input: UpdateBoardElementInput) => {
+      patchElementLocal(id, input);
+      setError(null);
+      try {
+        const updated = await api.updateElement(id, input);
+        setActiveDetail((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            elements: prev.elements.map((el) => (el.id === id ? updated : el)),
+          };
+        });
+        return updated;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to update board element");
+        await reloadActiveBoard();
+        return null;
+      }
+    },
+    [api, patchElementLocal, reloadActiveBoard],
+  );
+
+  const updateElementsBatch = useCallback(
+    async (updates: Array<{ id: string; input: UpdateBoardElementInput }>) => {
+      if (updates.length === 0) return;
+      patchElementsLocalBatch(updates.map((u) => ({ id: u.id, patch: u.input })));
+      setError(null);
+      try {
+        const results = await Promise.all(
+          updates.map((u) => api.updateElement(u.id, u.input)),
+        );
+        const byId = new Map(results.map((r) => [r.id, r]));
+        setActiveDetail((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            elements: prev.elements.map((el) => byId.get(el.id) ?? el),
+          };
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to update board elements");
+        await reloadActiveBoard();
+      }
+    },
+    [api, patchElementsLocalBatch, reloadActiveBoard],
+  );
+
+  const deleteElements = useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      setActiveDetail((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          elements: prev.elements.filter((el) => !idSet.has(el.id)),
+        };
+      });
+      setError(null);
+      try {
+        await Promise.all(ids.map((id) => api.deleteElement(id)));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to remove board element");
+        await reloadActiveBoard();
+      }
+    },
+    [api, reloadActiveBoard],
+  );
+
+  const reorderElements = useCallback(
+    async (ids: string[], direction: "forward" | "backward") => {
+      if (!activeDetail || ids.length === 0) return;
+      const allZ = [
+        ...activeDetail.placements.map((p) => p.z),
+        ...activeDetail.elements.map((e) => e.z),
+      ];
+      const maxZ = allZ.length > 0 ? Math.max(...allZ) : 0;
+      const minZ = allZ.length > 0 ? Math.min(...allZ) : 1;
+
+      const selectedElements = activeDetail.elements
+        .filter((el) => ids.includes(el.id))
+        .sort((a, b) => a.z - b.z);
+
+      const updates =
+        direction === "forward"
+          ? selectedElements.map((el, idx) => ({ id: el.id, input: { z: maxZ + 1 + idx } }))
+          : selectedElements.map((el, idx) => ({
+              id: el.id,
+              input: { z: minZ - selectedElements.length + idx },
+            }));
+
+      await updateElementsBatch(updates);
+    },
+    [activeDetail, updateElementsBatch],
+  );
+
+  const promoteNoteElement = useCallback(
+    async (id: string, options?: { title?: string; tags?: string[] }) => {
+      setError(null);
+      try {
+        const result = await api.promoteNoteElement(id, options);
+        bumpLibraryRefresh();
+        return result.item;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to save note to Library");
+        return null;
+      }
+    },
+    [api, bumpLibraryRefresh],
+  );
 
   return {
     boards,
@@ -417,12 +585,19 @@ export function useBoardData(api: ApiClient) {
     reloadActiveBoard,
     createPlacement,
     appendPlacementsLocal,
-    appendElementLocal,
     patchPlacementLocal,
     patchPlacementsLocalBatch,
     updatePlacement,
     updatePlacementsBatch,
     deletePlacements,
     reorderPlacements,
+    createElement,
+    patchElementLocal,
+    patchElementsLocalBatch,
+    updateElement,
+    updateElementsBatch,
+    deleteElements,
+    reorderElements,
+    promoteNoteElement,
   };
 }
