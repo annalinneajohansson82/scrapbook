@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LibraryItem, NotePayload, SectionPayload } from "../shared/schemas";
-import { defaultInkForBoard } from "../shared/domain/inkAdaptation";
-import { DARK_INK, DEFAULT_PAGE_BACKGROUND } from "../shared/tokens";
-import { defaultApiClient, type ApiClient } from "./api/client";
+import { defaultInkForBoard, isBoardDark } from "../shared/domain/inkAdaptation";
+import { DARK_INK, DEFAULT_PAGE_BACKGROUND, LIGHT_INK } from "../shared/tokens";
+import { defaultApiClient, type ApiClient, type CaptureResponse } from "./api/client";
 import { BoardCanvas } from "./components/canvas/BoardCanvas";
 import { PlacementFrameControls } from "./components/canvas/PlacementFrameControls";
 import { PlacementNode } from "./components/canvas/PlacementNode";
@@ -25,8 +25,11 @@ import { SectionContextControls } from "./components/chrome/SectionContextContro
 import { TopBar } from "./components/chrome/TopBar";
 import { ZoomControls } from "./components/chrome/ZoomControls";
 import { LibraryDrawer } from "./components/library/LibraryDrawer";
+import { BookmarkletModal } from "./components/modals/BookmarkletModal";
+import { QuickCaptureModal } from "./components/modals/QuickCaptureModal";
 import { useBoardData } from "./state/useBoardData";
 import { useCanvasCamera } from "./state/useCanvasCamera";
+import { useGlobalPaste } from "./state/useGlobalPaste";
 import { usePointerDragToCanvas } from "./state/pointerDrag";
 import { useSelection } from "./state/useSelection";
 import {
@@ -40,6 +43,7 @@ import "./styles/tokens.css";
 import "./styles/canvas.css";
 import "./styles/frames.css";
 import "./styles/library.css";
+import "./styles/modals.css";
 import "./styles/notes.css";
 import "./styles/sections.css";
 
@@ -58,13 +62,16 @@ export function App({ api = defaultApiClient }: AppProps) {
     activeDetail,
     busy,
     error,
+    setError,
     libraryRefreshSignal,
+    bumpLibraryRefresh,
     selectBoard,
     createBoard,
     renameBoard,
     deleteBoard,
     reloadActiveBoard,
     createPlacement,
+    appendPlacementsLocal,
     patchPlacementsLocalBatch,
     updatePlacement,
     updatePlacementsBatch,
@@ -96,8 +103,31 @@ export function App({ api = defaultApiClient }: AppProps) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
   const [editingCaptionPlacementId, setEditingCaptionPlacementId] = useState<string | null>(null);
   const [cropAdjustPlacementId, setCropAdjustPlacementId] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setStatusToast(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setStatusToast(null);
+      toastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (
@@ -185,16 +215,20 @@ export function App({ api = defaultApiClient }: AppProps) {
     [clearSelection, deleteBoard],
   );
 
+  const getViewportCenter = useCallback((): Point => {
+    const rect = viewportRef.current?.getBoundingClientRect() ?? {
+      left: 0,
+      top: 0,
+      width: 1200,
+      height: 800,
+    };
+    const rightInset = libraryOpen && !libraryExpanded ? 360 : 0;
+    return getViewportCenterWorld(rect, camera, rightInset);
+  }, [camera, libraryExpanded, libraryOpen]);
+
   const handleQuickAddItem = useCallback(
     async (item: LibraryItem) => {
-      const rect = viewportRef.current?.getBoundingClientRect() ?? {
-        left: 0,
-        top: 0,
-        width: 1200,
-        height: 800,
-      };
-      const rightInset = libraryOpen && !libraryExpanded ? 360 : 0;
-      const center = getViewportCenterWorld(rect, camera, rightInset);
+      const center = getViewportCenter();
       const size = computeDefaultCardSize(item);
       const offset = (quickAddCascadeRef.current % 6) * 24;
       quickAddCascadeRef.current += 1;
@@ -211,13 +245,152 @@ export function App({ api = defaultApiClient }: AppProps) {
         selectOnly("placement", created.id);
       }
     },
-    [camera, createPlacement, libraryExpanded, libraryOpen, selectOnly],
+    [createPlacement, getViewportCenter, selectOnly],
+  );
+
+  const handleCaptured = useCallback(
+    (result: CaptureResponse) => {
+      if (result.placement) {
+        appendPlacementsLocal([result.placement]);
+        selectOnly("placement", result.placement.id);
+      }
+      bumpLibraryRefresh();
+      showToast(
+        result.placement
+          ? `Captured "${result.item.title}" to Library & Board`
+          : `Captured "${result.item.title}" to Library`,
+      );
+    },
+    [appendPlacementsLocal, bumpLibraryRefresh, selectOnly, showToast],
   );
 
   const activeBoard = activeDetail?.board ?? null;
   const pageBackground = activeBoard?.pageBackground ?? DEFAULT_PAGE_BACKGROUND;
   const placements = activeDetail?.placements ?? [];
   const elements = activeDetail?.elements ?? [];
+
+  const handlePasteImageFiles = useCallback(
+    async (files: File[]) => {
+      if (!activeBoard || files.length === 0) return;
+      setError(null);
+      try {
+        const center = getViewportCenter();
+        const res = await api.uploadLibraryFiles(files, {
+          boardId: activeBoard.id,
+          x: Math.round(center.x - 120),
+          y: Math.round(center.y - 120),
+        });
+        if (res.placements && res.placements.length > 0) {
+          appendPlacementsLocal(res.placements);
+          selectOnly("placement", res.placements[0].id);
+        }
+        bumpLibraryRefresh();
+        showToast(`Pasted "${res.item.title}" to Library & Board`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to paste image");
+      }
+    },
+    [
+      activeBoard,
+      api,
+      appendPlacementsLocal,
+      bumpLibraryRefresh,
+      getViewportCenter,
+      selectOnly,
+      setError,
+      showToast,
+    ],
+  );
+
+  const handlePasteUrl = useCallback(
+    async (url: string) => {
+      if (!activeBoard) return;
+      setError(null);
+      try {
+        const center = getViewportCenter();
+        const result = await api.capture({
+          url,
+          boardId: activeBoard.id,
+          x: Math.round(center.x - 120),
+          y: Math.round(center.y - 100),
+        });
+        handleCaptured(result);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to capture pasted URL");
+      }
+    },
+    [activeBoard, api, getViewportCenter, handleCaptured, setError],
+  );
+
+  const handlePasteText = useCallback(
+    async (text: string) => {
+      if (!activeBoard) return;
+      const center = getViewportCenter();
+      const dark = isBoardDark(pageBackground);
+      const created = await createElement({
+        kind: "note",
+        payload: {
+          x: Math.round(center.x - DEFAULT_NOTE_WIDTH / 2),
+          y: Math.round(center.y - DEFAULT_NOTE_HEIGHT / 2),
+          w: DEFAULT_NOTE_WIDTH,
+          h: Math.max(DEFAULT_NOTE_HEIGHT, 150),
+          rotation: 0,
+          text,
+          font: "hand",
+          fontSizePt: 18,
+          textColor: dark ? LIGHT_INK : DARK_INK,
+          bgColor: dark ? "#1e2028" : "#fef3c7",
+        },
+      });
+      if (created) {
+        selectOnly("note", created.id);
+        showToast("Pasted note onto Board");
+      }
+    },
+    [activeBoard, createElement, getViewportCenter, pageBackground, selectOnly, showToast],
+  );
+
+  const handleDropFilesOnCanvas = useCallback(
+    async (files: File[], worldPoint: Point) => {
+      if (!activeBoard || files.length === 0) return;
+      setError(null);
+      try {
+        const res = await api.uploadLibraryFiles(files, {
+          boardId: activeBoard.id,
+          x: Math.round(worldPoint.x - 120),
+          y: Math.round(worldPoint.y - 120),
+        });
+        if (res.placements && res.placements.length > 0) {
+          appendPlacementsLocal(res.placements);
+          selectOnly("placement", res.placements[0].id);
+        }
+        bumpLibraryRefresh();
+        showToast(
+          res.items.length === 1
+            ? `Added "${res.item.title}" to Library & Board`
+            : `Added ${res.items.length} files to Library & Board`,
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to upload dropped file");
+      }
+    },
+    [
+      activeBoard,
+      api,
+      appendPlacementsLocal,
+      bumpLibraryRefresh,
+      selectOnly,
+      setError,
+      showToast,
+    ],
+  );
+
+  useGlobalPaste({
+    disabled: captureOpen || bookmarkletOpen,
+    onPasteImageFiles: handlePasteImageFiles,
+    onPasteUrl: handlePasteUrl,
+    onPasteText: handlePasteText,
+  });
 
   const noteElements = useMemo(
     () => elements.filter((el): el is NoteBoardElement => el.kind === "note"),
@@ -442,6 +615,30 @@ export function App({ api = defaultApiClient }: AppProps) {
         libraryOpen={libraryOpen}
         libraryCount={libraryCount}
         onToggleLibrary={() => setLibraryOpen((prev) => !prev)}
+        rightSlot={
+          <>
+            <button
+              type="button"
+              className="va-pill-btn"
+              onClick={() => {
+                setBookmarkletOpen(false);
+                setCaptureOpen(true);
+              }}
+            >
+              + Capture
+            </button>
+            <button
+              type="button"
+              className="va-pill-btn"
+              onClick={() => {
+                setCaptureOpen(false);
+                setBookmarkletOpen(true);
+              }}
+            >
+              Bookmarklet
+            </button>
+          </>
+        }
       />
 
       <ContextBar
@@ -541,6 +738,7 @@ export function App({ api = defaultApiClient }: AppProps) {
         onZoomAtPoint={zoomAtPoint}
         onPreviewPlacements={patchPlacementsLocalBatch}
         onCommitPlacements={updatePlacementsBatch}
+        onDropFiles={(files, worldPoint) => void handleDropFilesOnCanvas(files, worldPoint)}
         renderPlacementNode={({
           placement,
           selected,
@@ -643,6 +841,28 @@ export function App({ api = defaultApiClient }: AppProps) {
               />
             )}
           <div className="va-drag-ghost-label">{dragState.item.title}</div>
+        </div>
+      )}
+
+      <QuickCaptureModal
+        open={captureOpen}
+        api={api}
+        activeBoardId={activeBoard?.id ?? null}
+        activeBoardName={activeBoard?.name}
+        getPlacementPoint={getViewportCenter}
+        onClose={() => setCaptureOpen(false)}
+        onCaptured={handleCaptured}
+      />
+
+      <BookmarkletModal
+        open={bookmarkletOpen}
+        api={api}
+        onClose={() => setBookmarkletOpen(false)}
+      />
+
+      {statusToast && (
+        <div role="status" className="va-info-toast">
+          {statusToast}
         </div>
       )}
 
