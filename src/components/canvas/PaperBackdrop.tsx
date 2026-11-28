@@ -1,9 +1,15 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
 import type { PageBackground } from "../../../shared/schemas";
 import { isBoardDark } from "../../../shared/domain/inkAdaptation";
 
 export interface PaperBackdropProps {
   pageBackground: PageBackground;
+  viewportRef?: Ref<HTMLDivElement>;
+  viewportClassName?: string;
+  viewportProps?: Omit<HTMLAttributes<HTMLDivElement>, "className" | "style">;
+  worldStyle?: CSSProperties;
+  worldDataAttributes?: Record<string, string>;
+  overlayChildren?: ReactNode;
   children?: ReactNode;
 }
 
@@ -31,14 +37,25 @@ function getPatternStyle(pattern: PageBackground["pattern"], dark: boolean): CSS
   };
 }
 
-export function PaperBackdrop({ pageBackground, children }: PaperBackdropProps) {
+export function PaperBackdrop({
+  pageBackground,
+  viewportRef,
+  viewportClassName,
+  viewportProps,
+  worldStyle,
+  worldDataAttributes,
+  overlayChildren,
+  children,
+}: PaperBackdropProps) {
   const dark = isBoardDark(pageBackground);
   const hasImage = pageBackground.mode === "image" && Boolean(pageBackground.imageAssetKey);
   const patternStyle = getPatternStyle(pageBackground.pattern, dark);
 
   return (
     <div
-      className="canvas-viewport"
+      ref={viewportRef}
+      {...viewportProps}
+      className={`canvas-viewport${viewportClassName ? ` ${viewportClassName}` : ""}`}
       data-testid="board-paper"
       data-bg-mode={pageBackground.mode}
       data-bg-color={pageBackground.color}
@@ -76,7 +93,16 @@ export function PaperBackdrop({ pageBackground, children }: PaperBackdropProps) 
         />
       )}
 
-      <div className="canvas-world">{children}</div>
+      <div
+        className="canvas-world"
+        data-testid="canvas-world"
+        style={worldStyle}
+        {...worldDataAttributes}
+      >
+        {children}
+      </div>
+
+      {overlayChildren}
     </div>
   );
 }

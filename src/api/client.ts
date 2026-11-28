@@ -2,17 +2,19 @@ import type {
   Board,
   BoardElement,
   CreateBoardInput,
+  CreatePlacementInput,
   LibraryItem,
   LibraryListResponse,
   LibraryQuery,
-  Placement,
+  PlacementWithItem,
   UpdateBoardInput,
   UpdateLibraryItemInput,
+  UpdatePlacementInput,
 } from "../../shared/schemas";
 
 export interface BoardDetailResponse {
   board: Board;
-  placements: Placement[];
+  placements: PlacementWithItem[];
   elements: BoardElement[];
 }
 
@@ -27,7 +29,7 @@ export interface UploadLibraryOptions {
 export interface UploadLibraryResponse {
   item: LibraryItem;
   items: LibraryItem[];
-  placements?: Placement[];
+  placements?: PlacementWithItem[];
 }
 
 export class ApiError extends Error {
@@ -150,6 +152,36 @@ export function createApiClient(options?: ApiClientOptions) {
     async deleteLibraryItem(id: string): Promise<{ deleted: true; id: string }> {
       return requestJson<{ deleted: true; id: string }>(
         `/api/v1/library/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async createPlacement(
+      boardId: string,
+      input: Partial<CreatePlacementInput> & { libraryItemId: string },
+    ): Promise<PlacementWithItem> {
+      return requestJson<PlacementWithItem>(
+        `/api/v1/boards/${encodeURIComponent(boardId)}/placements`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      );
+    },
+
+    async updatePlacement(
+      id: string,
+      input: UpdatePlacementInput,
+    ): Promise<PlacementWithItem> {
+      return requestJson<PlacementWithItem>(`/api/v1/placements/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
+    },
+
+    async deletePlacement(id: string): Promise<{ deleted: true; id: string }> {
+      return requestJson<{ deleted: true; id: string }>(
+        `/api/v1/placements/${encodeURIComponent(id)}`,
         { method: "DELETE" },
       );
     },
