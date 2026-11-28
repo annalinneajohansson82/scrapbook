@@ -1,4 +1,12 @@
-import type { CSSProperties, PointerEvent, ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 import type { PlacementWithItem } from "../../../shared/schemas";
 
 export interface PlacementNodeProps {
@@ -7,7 +15,12 @@ export interface PlacementNodeProps {
   onPointerDownMove: (placement: PlacementWithItem, e: PointerEvent<HTMLElement>) => void;
   onPointerDownResize: (placement: PlacementWithItem, e: PointerEvent<HTMLElement>) => void;
   onPointerDownRotate: (placement: PlacementWithItem, e: PointerEvent<HTMLElement>) => void;
-  /** Extension hooks for Ticket 04 (Photo Frames, Polaroid Chin, Crop) */
+  /** Inline board-local caption editing hooks (Ticket 04) */
+  editingCaption?: boolean;
+  onStartEditCaption?: (placement: PlacementWithItem) => void;
+  onCommitCaption?: (placementId: string, boardNote: string) => void;
+  onCancelEditCaption?: () => void;
+  /** Extension hooks for Photo Frames, Polaroid Chin, Crop */
   extraClassName?: string;
   renderFrameOverlay?: (placement: PlacementWithItem) => ReactNode;
   renderFooter?: (placement: PlacementWithItem) => ReactNode;
@@ -27,12 +40,61 @@ export function PlacementNode({
   onPointerDownMove,
   onPointerDownResize,
   onPointerDownRotate,
+  editingCaption = false,
+  onStartEditCaption,
+  onCommitCaption,
+  onCancelEditCaption,
   extraClassName,
   renderFrameOverlay,
   renderFooter,
 }: PlacementNodeProps) {
   const { libraryItem } = placement;
+  const isImage = libraryItem.type === "image";
+  const isPolaroid = isImage && placement.frame === "polaroid";
+  const isTaped = isImage && placement.frame === "taped";
   const imageSrc = libraryItem.originalUrl ?? libraryItem.thumbUrl ?? null;
+
+  const [captionDraft, setCaptionDraft] = useState(placement.boardNote);
+  const captionInputRef = useRef<HTMLInputElement | null>(null);
+  const skipNextBlurRef = useRef(false);
+
+  useEffect(() => {
+    if (editingCaption) {
+      setCaptionDraft(placement.boardNote);
+      skipNextBlurRef.current = false;
+      captionInputRef.current?.focus();
+    }
+  }, [editingCaption, placement.boardNote]);
+
+  function finishCaptionEdit(commit: boolean) {
+    if (commit) {
+      onCommitCaption?.(placement.id, captionDraft);
+    } else {
+      setCaptionDraft(placement.boardNote);
+      onCancelEditCaption?.();
+    }
+  }
+
+  function handleCaptionKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      skipNextBlurRef.current = true;
+      finishCaptionEdit(true);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      skipNextBlurRef.current = true;
+      finishCaptionEdit(false);
+    }
+  }
+
+  function handleCaptionBlur() {
+    if (skipNextBlurRef.current) {
+      skipNextBlurRef.current = false;
+      return;
+    }
+    finishCaptionEdit(true);
+  }
 
   const cropStyle: CSSProperties | undefined = placement.crop
     ? {
@@ -50,6 +112,8 @@ export function PlacementNode({
       data-placement-id={placement.id}
       data-library-item-id={placement.libraryItemId}
       data-item-type={libraryItem.type}
+      data-frame={placement.frame}
+      data-cropped={placement.crop ? "true" : "false"}
       data-selected={selected ? "true" : "false"}
       data-x={Math.round(placement.x)}
       data-y={Math.round(placement.y)}
@@ -69,11 +133,28 @@ export function PlacementNode({
       }}
       onPointerDown={(e) => onPointerDownMove(placement, e)}
     >
+      {isTaped && (
+        <>
+          <div
+            className="frame-tape-strip frame-tape-left"
+            data-testid="frame-tape-strip"
+            aria-hidden="true"
+          />
+          <div
+            className="frame-tape-strip frame-tape-right"
+            data-testid="frame-tape-strip"
+            aria-hidden="true"
+          />
+        </>
+      )}
       {renderFrameOverlay?.(placement)}
 
       <div className="canvas-node-inner">
-        {libraryItem.type === "image" && imageSrc && (
-          <div className="placement-media-wrap">
+        {isImage && imageSrc && (
+          <div
+            className={`placement-media-wrap${isPolaroid ? " polaroid-photo" : ""}`}
+            data-testid={isPolaroid ? "polaroid-photo" : "placement-photo"}
+          >
             <img
               className="placement-img"
               src={imageSrc}
@@ -81,6 +162,40 @@ export function PlacementNode({
               draggable={false}
               style={cropStyle}
             />
+          </div>
+        )}
+
+        {isPolaroid && (
+          <div
+            className={`polaroid-chin font-${placement.captionFont}`}
+            data-testid="polaroid-chin"
+            data-caption-font={placement.captionFont}
+            data-caption-size-pt={placement.captionSizePt}
+            style={{ fontSize: `${placement.captionSizePt}pt` }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onStartEditCaption?.(placement);
+            }}
+          >
+            {editingCaption ? (
+              <input
+                ref={captionInputRef}
+                type="text"
+                className="polaroid-caption-input"
+                aria-label="Placement caption"
+                placeholder="Write a caption…"
+                value={captionDraft}
+                onChange={(e) => setCaptionDraft(e.target.value)}
+                onKeyDown={handleCaptionKeyDown}
+                onBlur={handleCaptionBlur}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+              />
+            ) : placement.boardNote ? (
+              <span className="polaroid-caption-text">{placement.boardNote}</span>
+            ) : (
+              <span className="polaroid-placeholder">double-click to write…</span>
+            )}
           </div>
         )}
 
@@ -145,6 +260,38 @@ export function PlacementNode({
 
         {renderFooter?.(placement)}
       </div>
+
+      {!isPolaroid && (editingCaption || placement.boardNote.trim().length > 0) && (
+        <div
+          className="placement-caption-strip"
+          data-testid="placement-caption"
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => {
+            if (!editingCaption) {
+              e.stopPropagation();
+              onStartEditCaption?.(placement);
+            }
+          }}
+        >
+          {editingCaption ? (
+            <input
+              ref={captionInputRef}
+              type="text"
+              className="placement-caption-input"
+              aria-label="Placement caption"
+              placeholder="Add board caption…"
+              value={captionDraft}
+              onChange={(e) => setCaptionDraft(e.target.value)}
+              onKeyDown={handleCaptionKeyDown}
+              onBlur={handleCaptionBlur}
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            />
+          ) : (
+            <div className="placement-caption-pill">{placement.boardNote}</div>
+          )}
+        </div>
+      )}
 
       {selected && (
         <>
