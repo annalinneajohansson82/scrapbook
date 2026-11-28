@@ -5,6 +5,7 @@ import { createBoardsRepo } from "./db/boardsRepo";
 import { createElementsRepo } from "./db/elementsRepo";
 import { createLibraryRepo } from "./db/libraryRepo";
 import { createPlacementsRepo } from "./db/placementsRepo";
+import { createSettingsRepo } from "./db/settingsRepo";
 import { LocalDiskMediaStore } from "./media/localMediaStore";
 import type { MediaStore } from "./media/mediaStore";
 import { defaultAuthMiddleware, type AuthMiddleware } from "./middleware/auth";
@@ -12,12 +13,14 @@ import { createBoardsRouter } from "./routes/boards";
 import { createBookmarkletRouter } from "./routes/bookmarklet";
 import { createCaptureRouter } from "./routes/capture";
 import { createBoardElementsRouter, createElementsRouter } from "./routes/elements";
+import { createInboxRouter } from "./routes/inbox";
 import { createLibraryRouter } from "./routes/library";
 import { createMediaRouter } from "./routes/media";
 import {
   createBoardPlacementsRouter,
   createPlacementsRouter,
 } from "./routes/placements";
+import { createSettingsRouter } from "./routes/settings";
 
 export type Fetcher = typeof fetch;
 
@@ -47,6 +50,7 @@ export function createApp(options: CreateAppOptions): AppInstance {
   const elementsRepo = createElementsRepo(db);
   const boardsRepo = createBoardsRepo(db, placementsRepo);
   const libraryRepo = createLibraryRepo(db);
+  const settingsRepo = createSettingsRepo(db);
 
   const app = new Hono();
 
@@ -91,6 +95,16 @@ export function createApp(options: CreateAppOptions): AppInstance {
     }),
   );
   app.route("/api/v1/bookmarklet", createBookmarkletRouter());
+  app.route("/api/v1/settings", createSettingsRouter(settingsRepo));
+  app.route(
+    "/api/v1/inbox",
+    createInboxRouter({
+      settingsRepo,
+      libraryRepo,
+      mediaStore,
+      fetcher,
+    }),
+  );
 
   return {
     app,
