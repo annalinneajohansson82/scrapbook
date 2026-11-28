@@ -2,10 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { openDatabase } from "./db/connection";
 import { createBoardsRepo } from "./db/boardsRepo";
+import { createLibraryRepo } from "./db/libraryRepo";
 import { LocalDiskMediaStore } from "./media/localMediaStore";
 import type { MediaStore } from "./media/mediaStore";
 import { defaultAuthMiddleware, type AuthMiddleware } from "./middleware/auth";
 import { createBoardsRouter } from "./routes/boards";
+import { createLibraryRouter } from "./routes/library";
 import { createMediaRouter } from "./routes/media";
 
 export type Fetcher = typeof fetch;
@@ -33,6 +35,7 @@ export function createApp(options: CreateAppOptions): AppInstance {
   const authMiddleware = options.authMiddleware ?? defaultAuthMiddleware;
 
   const boardsRepo = createBoardsRepo(db);
+  const libraryRepo = createLibraryRepo(db);
 
   const app = new Hono();
 
@@ -41,6 +44,7 @@ export function createApp(options: CreateAppOptions): AppInstance {
   app.use("/api/v1/*", authMiddleware);
 
   app.route("/api/v1/boards", createBoardsRouter(boardsRepo));
+  app.route("/api/v1/library", createLibraryRouter({ libraryRepo, mediaStore }));
   app.route("/api/v1/media", createMediaRouter(mediaStore));
 
   return {

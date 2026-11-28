@@ -9,6 +9,9 @@ export interface TopBarProps {
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
+  libraryOpen?: boolean;
+  libraryCount?: number;
+  onToggleLibrary?: () => void;
   rightSlot?: ReactNode;
 }
 
@@ -22,6 +25,9 @@ export function TopBar({
   onCreateBoard,
   onRenameBoard,
   onDeleteBoard,
+  libraryOpen = false,
+  libraryCount = 0,
+  onToggleLibrary,
   rightSlot,
 }: TopBarProps) {
   const [mode, setMode] = useState<BarMode>("idle");
@@ -144,14 +150,26 @@ export function TopBar({
       </div>
 
       <div className="va-pill">
-        {rightSlot ?? (
-          <span className="va-status-badge">
-            {activeBoard
-              ? `${activeBoard.placementCount ?? 0} ${
-                  (activeBoard.placementCount ?? 0) === 1 ? "item" : "items"
-                }`
-              : "Loading…"}
-          </span>
+        {rightSlot}
+        {onToggleLibrary ? (
+          <button
+            type="button"
+            className={`va-pill-btn${libraryOpen ? " primary" : ""}`}
+            aria-expanded={libraryOpen}
+            onClick={onToggleLibrary}
+          >
+            Library ({libraryCount})
+          </button>
+        ) : (
+          !rightSlot && (
+            <span className="va-status-badge">
+              {activeBoard
+                ? `${activeBoard.placementCount ?? 0} ${
+                    (activeBoard.placementCount ?? 0) === 1 ? "item" : "items"
+                  }`
+                : "Loading…"}
+            </span>
+          )
         )}
       </div>
     </header>

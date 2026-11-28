@@ -43,6 +43,20 @@ export const LibraryQuerySchema = z.object({
 });
 export type LibraryQuery = z.infer<typeof LibraryQuerySchema>;
 
+export const TagSummarySchema = z.object({
+  name: z.string(),
+  count: z.number().int().nonnegative(),
+});
+export type TagSummary = z.infer<typeof TagSummarySchema>;
+
+export const LibraryListResponseSchema = z.object({
+  items: z.array(LibraryItemSchema),
+  nextCursor: z.string().nullable(),
+  tags: z.array(TagSummarySchema),
+  total: z.number().int().nonnegative(),
+});
+export type LibraryListResponse = z.infer<typeof LibraryListResponseSchema>;
+
 export const CapturePayloadSchema = z.object({
   url: z.string().url().optional(),
   text: z.string().optional(),
