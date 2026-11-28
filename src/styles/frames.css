@@ -1,0 +1,354 @@
+/* Placement Photo Frames: Polaroid, Taped, Torn + Board-Local Captions & Framing Controls */
+
+/* Polaroid Frame: classic warm-white border + dedicated bottom chin strictly beneath photo */
+.canvas-node.frame-polaroid .canvas-node-inner {
+  display: flex;
+  flex-direction: column;
+  background: #faf6ee;
+  padding: 10px 10px 0 10px;
+  border-radius: 3px;
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.4),
+    0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.canvas-node.frame-polaroid .polaroid-photo {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  position: relative;
+  overflow: hidden;
+  border-radius: 1px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+
+.polaroid-chin {
+  min-height: 44px;
+  flex-shrink: 0;
+  padding: 6px 6px 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #2f2822;
+  line-height: 1.15;
+  cursor: text;
+  word-break: break-word;
+  background: #faf6ee;
+}
+
+.polaroid-placeholder {
+  font-size: 13px;
+  opacity: 0.34;
+  font-style: italic;
+  user-select: none;
+}
+
+.polaroid-caption-text {
+  display: block;
+  width: 100%;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.polaroid-caption-input {
+  width: 100%;
+  border: none;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.78);
+  color: #2f2822;
+  text-align: center;
+  font: inherit;
+  font-style: inherit;
+  letter-spacing: inherit;
+  line-height: 1.15;
+  padding: 2px 4px;
+  outline: 1.5px solid var(--va-accent);
+}
+
+/* Taped Frame: two diagonal masking tape strips outside the photo card */
+.frame-tape-strip {
+  position: absolute;
+  width: 66px;
+  height: 20px;
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(244, 211, 161, 0.72),
+    rgba(244, 211, 161, 0.72) 6px,
+    rgba(232, 184, 120, 0.56) 6px,
+    rgba(232, 184, 120, 0.56) 12px
+  );
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  z-index: 10;
+}
+
+.frame-tape-left {
+  top: -8px;
+  left: -14px;
+  transform: rotate(-28deg);
+}
+
+.frame-tape-right {
+  top: -8px;
+  right: -14px;
+  transform: rotate(24deg);
+}
+
+/* Torn Paper Frame */
+.canvas-node.frame-torn {
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.35));
+}
+
+.canvas-node.frame-torn .canvas-node-inner {
+  border-radius: 2px;
+  box-shadow: none;
+  clip-path: polygon(
+    1% 2%,
+    8% 0%,
+    16% 2%,
+    25% 0%,
+    34% 2%,
+    44% 0%,
+    54% 2%,
+    63% 0%,
+    73% 2%,
+    83% 0%,
+    92% 2%,
+    99% 1%,
+    100% 10%,
+    98% 20%,
+    100% 32%,
+    98% 45%,
+    100% 58%,
+    99% 72%,
+    100% 85%,
+    99% 98%,
+    91% 100%,
+    82% 98%,
+    71% 100%,
+    60% 98%,
+    49% 100%,
+    38% 98%,
+    27% 100%,
+    17% 98%,
+    7% 100%,
+    1% 98%,
+    0% 87%,
+    2% 74%,
+    0% 60%,
+    2% 46%,
+    0% 33%,
+    2% 18%
+  );
+}
+
+/* Non-Polaroid Board-Local Caption Strip (rendered cleanly beneath the card, never overlapping photo) */
+.placement-caption-strip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  z-index: 5;
+}
+
+.placement-caption-pill {
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(250, 246, 238, 0.94);
+  color: #2f2822;
+  border: 1px solid rgba(47, 40, 34, 0.14);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+  word-break: break-word;
+  cursor: text;
+}
+
+.placement-caption-input {
+  width: 100%;
+  min-width: 140px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1.5px solid var(--va-accent);
+  background: rgba(250, 246, 238, 0.98);
+  color: #2f2822;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: center;
+  outline: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+}
+
+/* Floating ContextBar Controls for Framing, Typography & Crop */
+.va-context-group {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.va-context-select {
+  appearance: none;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  color: #f4f4f5;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 24px 0 10px;
+  cursor: pointer;
+  outline: none;
+  background-image: linear-gradient(45deg, transparent 50%, #d4d4d8 50%),
+    linear-gradient(135deg, #d4d4d8 50%, transparent 50%);
+  background-position:
+    calc(100% - 12px) 50%,
+    calc(100% - 7px) 50%;
+  background-size:
+    4.5px 4.5px,
+    4.5px 4.5px;
+  background-repeat: no-repeat;
+}
+
+.va-context-select:focus-visible {
+  border-color: var(--va-accent);
+  box-shadow: 0 0 0 2px var(--va-accent-glow);
+}
+
+.va-context-select option {
+  background: #181a20;
+  color: #f4f4f5;
+}
+
+.va-pill-btn.active {
+  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(99, 102, 241, 0.65);
+  color: #fff;
+}
+
+/* Uniform pt Font Size Stepper (- | [n] pt | +) */
+.pt-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 0 3px;
+  gap: 2px;
+}
+
+.pt-stepper-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pt-stepper-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.pt-stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pt-stepper-input {
+  width: 34px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.pt-stepper-input::-webkit-inner-spin-button,
+.pt-stepper-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.pt-stepper-unit {
+  font-size: 11px;
+  color: var(--va-text-muted);
+  padding-right: 3px;
+  user-select: none;
+}
+
+/* Crop Adjuster Popover */
+.va-crop-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 248px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--va-popover-bg);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58);
+  color: #f4f4f5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 70;
+}
+
+.va-crop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.va-crop-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.va-crop-row-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--va-text-secondary);
+}
+
+.va-crop-slider {
+  width: 100%;
+  accent-color: var(--va-accent);
+  cursor: pointer;
+}
+
+.va-crop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 2px;
+}

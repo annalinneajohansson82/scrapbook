@@ -3,6 +3,8 @@ import type { LibraryItem } from "../shared/schemas";
 import { DEFAULT_PAGE_BACKGROUND } from "../shared/tokens";
 import { defaultApiClient, type ApiClient } from "./api/client";
 import { BoardCanvas } from "./components/canvas/BoardCanvas";
+import { PlacementFrameControls } from "./components/canvas/PlacementFrameControls";
+import { PlacementNode } from "./components/canvas/PlacementNode";
 import { ContextBar } from "./components/chrome/ContextBar";
 import { LeftToolbar, type CanvasTool } from "./components/chrome/LeftToolbar";
 import { TopBar } from "./components/chrome/TopBar";
@@ -15,6 +17,7 @@ import { useSelection } from "./state/useSelection";
 import { computeDefaultCardSize, getViewportCenterWorld, type Point } from "./utils/coords";
 import "./styles/tokens.css";
 import "./styles/canvas.css";
+import "./styles/frames.css";
 import "./styles/library.css";
 
 export interface AppProps {
@@ -35,6 +38,7 @@ export function App({ api = defaultApiClient }: AppProps) {
     reloadActiveBoard,
     createPlacement,
     patchPlacementsLocalBatch,
+    updatePlacement,
     updatePlacementsBatch,
     deletePlacements,
     reorderPlacements,
@@ -55,6 +59,36 @@ export function App({ api = defaultApiClient }: AppProps) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
+  const [editingCaptionPlacementId, setEditingCaptionPlacementId] = useState<string | null>(null);
+  const [cropAdjustPlacementId, setCropAdjustPlacementId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      editingCaptionPlacementId &&
+      !selectedPlacementIds.includes(editingCaptionPlacementId)
+    ) {
+      setEditingCaptionPlacementId(null);
+    }
+    if (cropAdjustPlacementId && !selectedPlacementIds.includes(cropAdjustPlacementId)) {
+      setCropAdjustPlacementId(null);
+    }
+  }, [cropAdjustPlacementId, editingCaptionPlacementId, selectedPlacementIds]);
+
+  const handleStartEditCaption = useCallback(
+    (placementId: string) => {
+      selectOnly("placement", placementId);
+      setEditingCaptionPlacementId(placementId);
+    },
+    [selectOnly],
+  );
+
+  const handleCommitCaption = useCallback(
+    (placementId: string, boardNote: string) => {
+      setEditingCaptionPlacementId(null);
+      void updatePlacement(placementId, { boardNote });
+    },
+    [updatePlacement],
+  );
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
@@ -212,6 +246,16 @@ export function App({ api = defaultApiClient }: AppProps) {
         onBringForward={(ids) => void reorderPlacements(ids, "forward")}
         onSendBackward={(ids) => void reorderPlacements(ids, "backward")}
         onRemovePlacements={(ids) => void handleRemovePlacements(ids)}
+        renderPlacementControls={(placement) => (
+          <PlacementFrameControls
+            placement={placement}
+            editingCaption={editingCaptionPlacementId === placement.id}
+            cropOpen={cropAdjustPlacementId === placement.id}
+            onUpdatePlacement={(id, input) => void updatePlacement(id, input)}
+            onStartEditCaption={handleStartEditCaption}
+            onSetCropOpen={(open) => setCropAdjustPlacementId(open ? placement.id : null)}
+          />
+        )}
       />
 
       <LeftToolbar activeTool={activeTool} onSelectTool={setActiveTool} />
@@ -232,6 +276,25 @@ export function App({ api = defaultApiClient }: AppProps) {
         onZoomAtPoint={zoomAtPoint}
         onPreviewPlacements={patchPlacementsLocalBatch}
         onCommitPlacements={updatePlacementsBatch}
+        renderPlacementNode={({
+          placement,
+          selected,
+          onPointerDownMove,
+          onPointerDownResize,
+          onPointerDownRotate,
+        }) => (
+          <PlacementNode
+            placement={placement}
+            selected={selected}
+            onPointerDownMove={onPointerDownMove}
+            onPointerDownResize={onPointerDownResize}
+            onPointerDownRotate={onPointerDownRotate}
+            editingCaption={editingCaptionPlacementId === placement.id}
+            onStartEditCaption={(p) => handleStartEditCaption(p.id)}
+            onCommitCaption={handleCommitCaption}
+            onCancelEditCaption={() => setEditingCaptionPlacementId(null)}
+          />
+        )}
         emptyHint={
           activeBoard &&
           placements.length === 0 &&
