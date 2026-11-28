@@ -10,7 +10,12 @@ import {
   type PlacementWithItem,
   type UpdateBoardInput,
 } from "../../shared/schemas";
+import {
+  adaptBoardElementsForBg,
+  isBoardDark,
+} from "../../shared/domain/inkAdaptation";
 import { DEFAULT_PAGE_BACKGROUND } from "../../shared/tokens";
+import { createElementsRepo, type ElementsRepo } from "./elementsRepo";
 import { createPlacementsRepo, type PlacementsRepo } from "./placementsRepo";
 
 interface BoardRow {
@@ -69,8 +74,19 @@ function mapElementRow(row: BoardElementRow): BoardElement {
   });
 }
 
-export function createBoardsRepo(db: DatabaseSync, placementsRepo?: PlacementsRepo) {
+export interface BoardUpdateResult {
+  board: Board;
+  elements: BoardElement[];
+  inkAdapted: boolean;
+}
+
+export function createBoardsRepo(
+  db: DatabaseSync,
+  placementsRepo?: PlacementsRepo,
+  elementsRepo?: ElementsRepo,
+) {
   const placements = placementsRepo ?? createPlacementsRepo(db);
+  const elements = elementsRepo ?? createElementsRepo(db);
 
   return {
     listBoards(): Board[] {
@@ -144,32 +160,70 @@ export function createBoardsRepo(db: DatabaseSync, placementsRepo?: PlacementsRe
       };
     },
 
-    updateBoard(id: string, input: UpdateBoardInput): Board | null {
+    updateBoardWithElements(id: string, input: UpdateBoardInput): BoardUpdateResult | null {
       const existing = this.getBoardById(id);
       if (!existing) return null;
 
       const nextName = input.name ?? existing.name;
-      const mergedBg = input.pageBackground
-        ? PageBackgroundSchema.parse({
-            ...existing.pageBackground,
-            ...input.pageBackground,
-          })
-        : existing.pageBackground;
+      let mergedBg = existing.pageBackground;
+      if (input.pageBackground) {
+        const rawMerged: Record<string, unknown> = {
+          ...existing.pageBackground,
+          ...input.pageBackground,
+        };
+        if (input.pageBackground.imageAssetKey === null) {
+          delete rawMerged.imageAssetKey;
+        }
+        mergedBg = PageBackgroundSchema.parse(rawMerged);
+      }
 
+      const polarityChanged = isBoardDark(existing.pageBackground) !== isBoardDark(mergedBg);
       const now = new Date().toISOString();
 
-      db.prepare(
-        `UPDATE boards
-         SET name = ?, page_background = ?, updated_at = ?
-         WHERE id = ?`,
-      ).run(nextName, JSON.stringify(mergedBg), now, id);
+      let finalElements: BoardElement[];
+
+      db.exec("BEGIN");
+      try {
+        db.prepare(
+          `UPDATE boards
+           SET name = ?, page_background = ?, updated_at = ?
+           WHERE id = ?`,
+        ).run(nextName, JSON.stringify(mergedBg), now, id);
+
+        const currentElements = elements.listByBoardId(id);
+        if (polarityChanged && currentElements.length > 0) {
+          const adapted = adaptBoardElementsForBg(
+            currentElements,
+            existing.pageBackground,
+            mergedBg,
+          );
+          for (const changedEl of adapted.changedElements) {
+            elements.updateElement(changedEl.id, { payload: changedEl.payload });
+          }
+          finalElements = elements.listByBoardId(id);
+        } else {
+          finalElements = currentElements;
+        }
+        db.exec("COMMIT");
+      } catch (err) {
+        db.exec("ROLLBACK");
+        throw err;
+      }
 
       return {
-        ...existing,
-        name: nextName,
-        pageBackground: mergedBg,
-        updatedAt: now,
+        board: {
+          ...existing,
+          name: nextName,
+          pageBackground: mergedBg,
+          updatedAt: now,
+        },
+        elements: finalElements,
+        inkAdapted: polarityChanged,
       };
+    },
+
+    updateBoard(id: string, input: UpdateBoardInput): Board | null {
+      return this.updateBoardWithElements(id, input)?.board ?? null;
     },
 
     deleteBoard(id: string): boolean {

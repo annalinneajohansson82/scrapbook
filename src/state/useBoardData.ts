@@ -1,14 +1,42 @@
 import { useCallback, useEffect, useState } from "react";
+import { adaptBoardElementsForBg } from "../../shared/domain/inkAdaptation";
 import type {
   Board,
   BoardElement,
   CreateBoardElementInput,
   CreatePlacementInput,
+  PageBackground,
   PlacementWithItem,
   UpdateBoardElementInput,
+  UpdatePageBackgroundInput,
   UpdatePlacementInput,
 } from "../../shared/schemas";
-import type { ApiClient, BoardDetailResponse } from "../api/client";
+import type { ApiClient, BoardDetailResponse, UpdateBoardResponse } from "../api/client";
+
+function extractBoard(response: UpdateBoardResponse): Board {
+  const { elements: _elements, inkAdapted: _inkAdapted, ...board } = response;
+  return board;
+}
+
+function mergePageBackgroundLocal(
+  existing: PageBackground,
+  patch: UpdatePageBackgroundInput,
+): PageBackground {
+  const next: PageBackground = {
+    ...existing,
+    ...(patch.mode !== undefined ? { mode: patch.mode } : {}),
+    ...(patch.color !== undefined ? { color: patch.color } : {}),
+    ...(patch.fit !== undefined ? { fit: patch.fit } : {}),
+    ...(patch.dim !== undefined ? { dim: patch.dim } : {}),
+    ...(patch.pattern !== undefined ? { pattern: patch.pattern } : {}),
+  };
+  if (patch.imageAssetKey === null) {
+    delete next.imageAssetKey;
+  } else if (patch.imageAssetKey !== undefined) {
+    next.imageAssetKey = patch.imageAssetKey;
+  }
+  return next;
+}
 
 const ACTIVE_BOARD_STORAGE_KEY = "scrapbook.activeBoardId";
 const DEFAULT_BOARD_NAME = "My First Spread";
@@ -150,7 +178,8 @@ export function useBoardData(api: ApiClient) {
       setBusy(true);
       setError(null);
       try {
-        const updated = await api.updateBoard(boardId, { name });
+        const response = await api.updateBoard(boardId, { name });
+        const updated = extractBoard(response);
         setBoards((prev) => prev.map((b) => (b.id === boardId ? updated : b)));
         setActiveDetail((prev) =>
           prev && prev.board.id === boardId ? { ...prev, board: updated } : prev,
@@ -162,6 +191,82 @@ export function useBoardData(api: ApiClient) {
       }
     },
     [api],
+  );
+
+  const updatePageBackground = useCallback(
+    async (patch: UpdatePageBackgroundInput) => {
+      const boardId = activeDetail?.board.id;
+      if (!boardId || !activeDetail) return null;
+
+      const prevBg = activeDetail.board.pageBackground;
+      const optimisticBg = mergePageBackgroundLocal(prevBg, patch);
+
+      // Optimistic local update including Default Ink Adaptation on elements
+      setActiveDetail((prev) => {
+        if (!prev || prev.board.id !== boardId) return prev;
+        const adapted = adaptBoardElementsForBg(prev.elements, prev.board.pageBackground, optimisticBg);
+        return {
+          ...prev,
+          board: { ...prev.board, pageBackground: optimisticBg },
+          elements: adapted.elements,
+        };
+      });
+      setBoards((prev) =>
+        prev.map((b) => (b.id === boardId ? { ...b, pageBackground: optimisticBg } : b)),
+      );
+
+      setError(null);
+      try {
+        const response = await api.updateBoard(boardId, { pageBackground: patch });
+        const updatedBoard = extractBoard(response);
+        setBoards((prev) => prev.map((b) => (b.id === boardId ? updatedBoard : b)));
+        setActiveDetail((prev) => {
+          if (!prev || prev.board.id !== boardId) return prev;
+          return {
+            ...prev,
+            board: updatedBoard,
+            elements: response.elements ?? prev.elements,
+          };
+        });
+        return {
+          board: updatedBoard,
+          elements: response.elements,
+          inkAdapted: Boolean(response.inkAdapted),
+          prevBg,
+        };
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to update page background");
+        await reloadActiveBoard();
+        return null;
+      }
+    },
+    [activeDetail, api, reloadActiveBoard],
+  );
+
+  const uploadBackgroundImage = useCallback(
+    async (file: File) => {
+      const boardId = activeDetail?.board.id;
+      if (!boardId || !activeDetail) return null;
+      const prevBg = activeDetail.board.pageBackground;
+      setError(null);
+      try {
+        const response = await api.uploadBoardBackgroundImage(boardId, file);
+        setBoards((prev) => prev.map((b) => (b.id === boardId ? response.board : b)));
+        setActiveDetail((prev) => {
+          if (!prev || prev.board.id !== boardId) return prev;
+          return {
+            ...prev,
+            board: response.board,
+            elements: response.elements,
+          };
+        });
+        return { ...response, prevBg };
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to upload background image");
+        return null;
+      }
+    },
+    [activeDetail, api],
   );
 
   const deleteBoard = useCallback(
@@ -557,6 +662,8 @@ export function useBoardData(api: ApiClient) {
     selectBoard,
     createBoard,
     renameBoard,
+    updatePageBackground,
+    uploadBackgroundImage,
     deleteBoard,
     reloadActiveBoard,
     createPlacement,
