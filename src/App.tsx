@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { getDecorDefinition } from "../shared/domain/doodlePaths";
 import {
   adaptInkColorForBg,
   defaultInkForBoard,
@@ -6,15 +14,33 @@ import {
   syncDefaultInkToBoard,
 } from "../shared/domain/inkAdaptation";
 import type {
+  ArrowBrushStyle,
+  ArrowPayload,
+  ArrowStyle,
+  BrushStyle,
+  DecorKind,
+  DecorPayload,
   LibraryItem,
   NotePayload,
   PageBackground,
   SectionPayload,
+  StrokePayload,
   UpdatePageBackgroundInput,
 } from "../shared/schemas";
 import { DARK_INK, DEFAULT_PAGE_BACKGROUND, LIGHT_INK } from "../shared/tokens";
 import { defaultApiClient, type ApiClient, type CaptureResponse } from "./api/client";
+import {
+  ArrowContextControls,
+  ArrowLayer,
+  type ArrowBoardElement,
+} from "./components/canvas/ArrowLayer";
 import { BoardCanvas } from "./components/canvas/BoardCanvas";
+import {
+  DecorContextControls,
+  DecorGraphic,
+  DecorsLayer,
+  type DecorBoardElement,
+} from "./components/canvas/DecorNode";
 import { PlacementFrameControls } from "./components/canvas/PlacementFrameControls";
 import { PlacementNode } from "./components/canvas/PlacementNode";
 import {
@@ -30,9 +56,13 @@ import {
   SectionsLayer,
   type SectionBoardElement,
 } from "./components/canvas/SectionNode";
+import { StrokeLayer, type StrokeBoardElement } from "./components/canvas/StrokeLayer";
+import { ArrowPopover } from "./components/chrome/ArrowPopover";
 import { BackgroundPopover } from "./components/chrome/BackgroundPopover";
 import { ContextBar } from "./components/chrome/ContextBar";
+import { DoodlesPopover, type DecorDragPreview } from "./components/chrome/DoodlesPopover";
 import { LeftToolbar, type CanvasTool } from "./components/chrome/LeftToolbar";
+import { PenPopover } from "./components/chrome/PenPopover";
 import { SectionContextControls } from "./components/chrome/SectionContextControls";
 import { TopBar } from "./components/chrome/TopBar";
 import { ZoomControls } from "./components/chrome/ZoomControls";
@@ -59,8 +89,9 @@ import "./styles/library.css";
 import "./styles/modals.css";
 import "./styles/notes.css";
 import "./styles/sections.css";
+import "./styles/drawing.css";
 
-const ENABLED_TOOLS: CanvasTool[] = ["select", "pan", "section", "note"];
+const ENABLED_TOOLS: CanvasTool[] = ["select", "pan", "section", "note", "arrow", "pen", "decor"];
 const DEFAULT_NOTE_WIDTH = 220;
 const DEFAULT_NOTE_HEIGHT = 130;
 const SECTION_DRAG_THRESHOLD = 24;
@@ -113,6 +144,12 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const [activeTool, setActiveTool] = useState<CanvasTool>("select");
   const [customInkColor, setCustomInkColor] = useState<string | null>(null);
+  const [arrowStyle, setArrowStyle] = useState<ArrowStyle>("curved");
+  const [arrowBrush, setArrowBrush] = useState<ArrowBrushStyle>("pen");
+  const [draftArrow, setDraftArrow] = useState<ArrowPayload | null>(null);
+  const [penBrush, setPenBrush] = useState<BrushStyle>("pen");
+  const [draftStroke, setDraftStroke] = useState<StrokePayload | null>(null);
+  const [decorDragPreview, setDecorDragPreview] = useState<DecorDragPreview | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [sectionDraftRect, setSectionDraftRect] = useState<Rect | null>(null);
@@ -334,6 +371,9 @@ export function App({ api = defaultApiClient }: AppProps) {
     [uploadBackgroundImage],
   );
 
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
+
   const handlePasteImageFiles = useCallback(
     async (files: File[]) => {
       if (!activeBoard || files.length === 0) return;
@@ -467,6 +507,24 @@ export function App({ api = defaultApiClient }: AppProps) {
     [elements],
   );
 
+  const arrowElements = useMemo(
+    () => elements.filter((el): el is ArrowBoardElement => el.kind === "arrow"),
+    [elements],
+  );
+
+  const decorElements = useMemo(
+    () => elements.filter((el): el is DecorBoardElement => el.kind === "decor"),
+    [elements],
+  );
+
+  const strokeElements = useMemo(
+    () => elements.filter((el): el is StrokeBoardElement => el.kind === "stroke"),
+    [elements],
+  );
+
+  const handleSelectTool = useCallback((tool: CanvasTool) => {
+    setActiveTool((prev) => (tool === "decor" && prev === "decor" ? "select" : tool));
+  }, []);
   const selectedPlacements = useMemo(() => {
     const idSet = new Set(selectedPlacementIds);
     return placements.filter((p) => idSet.has(p.id));
@@ -485,7 +543,7 @@ export function App({ api = defaultApiClient }: AppProps) {
   }, [clearSelection]);
 
   const handleCanvasToolPointerDown = useCallback(
-    (tool: CanvasTool, worldPoint: Point) => {
+    (tool: CanvasTool, worldPoint: Point, e: ReactPointerEvent<HTMLDivElement>) => {
       if (tool === "note") {
         void (async () => {
           const created = await createElement({
@@ -517,7 +575,7 @@ export function App({ api = defaultApiClient }: AppProps) {
           viewportRef.current?.getBoundingClientRect() ??
           ({ left: 0, top: 0, width: 1200, height: 800 } as Pick<DOMRect, "left" | "top">);
         const startWorld = worldPoint;
-        const currentCamera = camera;
+        const currentCamera = cameraRef.current;
         const ink = defaultInkForBoard(pageBackground);
         let latestRect: Rect = { x: startWorld.x, y: startWorld.y, w: 0, h: 0 };
 
@@ -547,8 +605,12 @@ export function App({ api = defaultApiClient }: AppProps) {
             y: dragged
               ? Math.round(latestRect.y)
               : Math.round(startWorld.y - DEFAULT_SECTION_HEIGHT / 2),
-            w: dragged ? Math.max(MIN_SECTION_WIDTH, Math.round(latestRect.w)) : DEFAULT_SECTION_WIDTH,
-            h: dragged ? Math.max(MIN_SECTION_HEIGHT, Math.round(latestRect.h)) : DEFAULT_SECTION_HEIGHT,
+            w: dragged
+              ? Math.max(MIN_SECTION_WIDTH, Math.round(latestRect.w))
+              : DEFAULT_SECTION_WIDTH,
+            h: dragged
+              ? Math.max(MIN_SECTION_HEIGHT, Math.round(latestRect.h))
+              : DEFAULT_SECTION_HEIGHT,
             label: "Section",
             borderStyle: "sketch",
             borderColor: ink,
@@ -570,9 +632,130 @@ export function App({ api = defaultApiClient }: AppProps) {
         window.addEventListener("pointermove", onMove);
         window.addEventListener("pointerup", onUp);
         window.addEventListener("pointercancel", onUp);
+        return;
+      }
+
+      if (tool === "arrow") {
+        e.preventDefault();
+        const rect = viewportRef.current?.getBoundingClientRect() ?? {
+          left: 0,
+          top: 0,
+          width: 1200,
+          height: 800,
+        };
+        const x1 = Math.round(worldPoint.x);
+        const y1 = Math.round(worldPoint.y);
+        let latest: ArrowPayload = {
+          x1,
+          y1,
+          x2: x1,
+          y2: y1,
+          style: arrowStyle,
+          flip: 1,
+          color: activeInkColor,
+          brush: arrowBrush,
+        };
+        setDraftArrow(latest);
+
+        function onMove(ev: PointerEvent) {
+          const endWorld = screenToWorld(ev.clientX, ev.clientY, rect, cameraRef.current);
+          latest = {
+            ...latest,
+            x2: Math.round(endWorld.x),
+            y2: Math.round(endWorld.y),
+          };
+          setDraftArrow(latest);
+        }
+
+        function onUp(ev: PointerEvent) {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          const endWorld = screenToWorld(ev.clientX, ev.clientY, rect, cameraRef.current);
+          const finalPayload: ArrowPayload = {
+            ...latest,
+            x2: Math.round(endWorld.x),
+            y2: Math.round(endWorld.y),
+          };
+          setDraftArrow(null);
+
+          if (Math.hypot(finalPayload.x2 - finalPayload.x1, finalPayload.y2 - finalPayload.y1) < 8) {
+            return;
+          }
+
+          void (async () => {
+            const created = await createElement({
+              kind: "arrow",
+              payload: finalPayload,
+            });
+            if (created) {
+              selectOnly("arrow", created.id);
+              setActiveTool("select");
+            }
+          })();
+        }
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+        return;
+      }
+
+      if (tool === "pen") {
+        e.preventDefault();
+        const rect = viewportRef.current?.getBoundingClientRect() ?? {
+          left: 0,
+          top: 0,
+          width: 1200,
+          height: 800,
+        };
+        const firstPoint: [number, number] = [Math.round(worldPoint.x), Math.round(worldPoint.y)];
+        const points: [number, number][] = [firstPoint];
+        const strokeColor = activeInkColor;
+        const strokeBrush = penBrush;
+        setDraftStroke({ points: [...points], color: strokeColor, brush: strokeBrush });
+
+        function appendPoint(clientX: number, clientY: number) {
+          const pt = screenToWorld(clientX, clientY, rect, cameraRef.current);
+          const nextPt: [number, number] = [Math.round(pt.x), Math.round(pt.y)];
+          const prev = points[points.length - 1];
+          if (Math.hypot(nextPt[0] - prev[0], nextPt[1] - prev[1]) >= 2) {
+            points.push(nextPt);
+          }
+        }
+
+        function onMove(ev: PointerEvent) {
+          appendPoint(ev.clientX, ev.clientY);
+          setDraftStroke({ points: [...points], color: strokeColor, brush: strokeBrush });
+        }
+
+        function onUp(ev: PointerEvent) {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          appendPoint(ev.clientX, ev.clientY);
+          setDraftStroke(null);
+
+          if (points.length < 2) {
+            return;
+          }
+
+          void createElement({
+            kind: "stroke",
+            payload: {
+              points: [...points],
+              color: strokeColor,
+              brush: strokeBrush,
+            },
+          });
+        }
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
       }
     },
-    [camera, createElement, pageBackground, selectOnly],
+    [activeInkColor, arrowBrush, arrowStyle, createElement, pageBackground, penBrush, selectOnly],
   );
 
   const handlePreviewNote = useCallback(
@@ -603,6 +786,67 @@ export function App({ api = defaultApiClient }: AppProps) {
     [updateElement],
   );
 
+  const handlePreviewArrow = useCallback(
+    (id: string, payloadPatch: Partial<ArrowPayload>) => {
+      patchElementLocal(id, { payload: payloadPatch });
+    },
+    [patchElementLocal],
+  );
+
+  const handleCommitArrow = useCallback(
+    async (id: string, payloadPatch: Partial<ArrowPayload>) => {
+      await updateElement(id, { payload: payloadPatch });
+    },
+    [updateElement],
+  );
+
+  const handlePreviewDecor = useCallback(
+    (id: string, payloadPatch: Partial<DecorPayload>) => {
+      patchElementLocal(id, { payload: payloadPatch });
+    },
+    [patchElementLocal],
+  );
+
+  const handleCommitDecor = useCallback(
+    async (id: string, payloadPatch: Partial<DecorPayload>) => {
+      await updateElement(id, { payload: payloadPatch });
+    },
+    [updateElement],
+  );
+
+  const handlePlaceDecorAt = useCallback(
+    async (kind: DecorKind, worldPoint: Point) => {
+      const def = getDecorDefinition(kind);
+      const [w, h] = def.defaultSize;
+      const created = await createElement({
+        kind: "decor",
+        payload: {
+          kind,
+          x: Math.round(worldPoint.x - w / 2),
+          y: Math.round(worldPoint.y - h / 2),
+          w,
+          h,
+          rotation: 0,
+          color: activeInkColor,
+        },
+      });
+      if (created) {
+        selectOnly("decor", created.id);
+        setActiveTool("select");
+      }
+    },
+    [activeInkColor, createElement, selectOnly],
+  );
+
+  const handleQuickPlaceDecor = useCallback(
+    async (kind: DecorKind) => {
+      const center = getViewportCenter();
+      const offset = (quickAddCascadeRef.current % 6) * 20;
+      quickAddCascadeRef.current += 1;
+      await handlePlaceDecorAt(kind, { x: center.x + offset, y: center.y + offset });
+    },
+    [getViewportCenter, handlePlaceDecorAt],
+  );
   const handleRemovePlacements = useCallback(
     async (ids: string[]) => {
       clearSelection();
@@ -646,6 +890,7 @@ export function App({ api = defaultApiClient }: AppProps) {
 
       if (e.key === "Escape") {
         handleClearSelection();
+        setActiveTool("select");
         return;
       }
 
@@ -786,6 +1031,32 @@ export function App({ api = defaultApiClient }: AppProps) {
             );
           }
 
+          if (items.length === 1 && items[0].kind === "arrow") {
+            const arrow = arrowElements.find((a) => a.id === items[0].id);
+            if (!arrow) return null;
+            return (
+              <ArrowContextControls
+                arrow={arrow}
+                onUpdateArrow={(id, patch) => void handleCommitArrow(id, patch)}
+                onRemoveArrow={(id) => void handleRemoveElements([id])}
+              />
+            );
+          }
+
+          if (items.length === 1 && items[0].kind === "decor") {
+            const decor = decorElements.find((d) => d.id === items[0].id);
+            if (!decor) return null;
+            return (
+              <DecorContextControls
+                decor={decor}
+                onUpdateDecor={(id, patch) => void handleCommitDecor(id, patch)}
+                onBringForward={(id) => void reorderElements([id], "forward")}
+                onSendBackward={(id) => void reorderElements([id], "backward")}
+                onRemoveDecor={(id) => void handleRemoveElements([id])}
+              />
+            );
+          }
+
           if (items.length > 1) {
             return (
               <>
@@ -815,8 +1086,40 @@ export function App({ api = defaultApiClient }: AppProps) {
 
       <LeftToolbar
         activeTool={activeTool}
-        onSelectTool={setActiveTool}
+        onSelectTool={handleSelectTool}
         enabledTools={ENABLED_TOOLS}
+        popoverSlot={
+          activeTool === "arrow" ? (
+            <ArrowPopover
+              selectedStyle={arrowStyle}
+              selectedBrush={arrowBrush}
+              inkColor={activeInkColor}
+              onSelectStyle={setArrowStyle}
+              onSelectBrush={setArrowBrush}
+              onSelectColor={setCustomInkColor}
+              onClose={() => setActiveTool("select")}
+            />
+          ) : activeTool === "pen" ? (
+            <PenPopover
+              selectedBrush={penBrush}
+              inkColor={activeInkColor}
+              onSelectBrush={setPenBrush}
+              onSelectColor={setCustomInkColor}
+              onClose={() => setActiveTool("select")}
+            />
+          ) : activeTool === "decor" ? (
+            <DoodlesPopover
+              inkColor={activeInkColor}
+              camera={camera}
+              viewportRef={viewportRef}
+              onSelectColor={setCustomInkColor}
+              onPlaceDecorAt={(kind, worldPoint) => void handlePlaceDecorAt(kind, worldPoint)}
+              onQuickPlaceDecor={(kind) => void handleQuickPlaceDecor(kind)}
+              onDragPreviewChange={setDecorDragPreview}
+              onClose={() => setActiveTool("select")}
+            />
+          ) : null
+        }
       />
 
       <BoardCanvas
@@ -888,6 +1191,35 @@ export function App({ api = defaultApiClient }: AppProps) {
             onCommitNote={handleCommitNote}
           />
         }
+        decorsLayer={
+          <DecorsLayer
+            decors={decorElements}
+            camera={camera}
+            viewportRef={viewportRef}
+            activeTool={activeTool}
+            isSelected={isSelected}
+            onSelectOnly={selectOnly}
+            onToggleSelect={toggleSelect}
+            onPreviewDecor={handlePreviewDecor}
+            onCommitDecor={handleCommitDecor}
+          />
+        }
+        svgLayer={
+          <>
+            <StrokeLayer strokes={strokeElements} draftStroke={draftStroke} />
+            <ArrowLayer
+              arrows={arrowElements}
+              draftArrow={draftArrow}
+              camera={camera}
+              activeTool={activeTool}
+              isSelected={isSelected}
+              onSelectOnly={selectOnly}
+              onToggleSelect={toggleSelect}
+              onPreviewArrow={handlePreviewArrow}
+              onCommitArrow={handleCommitArrow}
+            />
+          </>
+        }
         emptyHint={
           activeBoard &&
           placements.length === 0 &&
@@ -938,6 +1270,26 @@ export function App({ api = defaultApiClient }: AppProps) {
               />
             )}
           <div className="va-drag-ghost-label">{dragState.item.title}</div>
+        </div>
+      )}
+
+      {decorDragPreview && (
+        <div
+          className="va-decor-drag-ghost"
+          data-testid="decor-drag-ghost"
+          style={{
+            left: `${decorDragPreview.clientX}px`,
+            top: `${decorDragPreview.clientY}px`,
+          }}
+        >
+          <div
+            style={{
+              width: `${Math.min(84, getDecorDefinition(decorDragPreview.kind).defaultSize[0])}px`,
+              height: `${Math.min(64, getDecorDefinition(decorDragPreview.kind).defaultSize[1])}px`,
+            }}
+          >
+            <DecorGraphic kind={decorDragPreview.kind} color={decorDragPreview.color} />
+          </div>
         </div>
       )}
 

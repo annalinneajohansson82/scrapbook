@@ -296,8 +296,8 @@ export function BoardCanvas({
     e: ReactPointerEvent<HTMLElement>,
   ) {
     if (e.button !== 0) return;
-    if (activeTool === "pan" || spacePressed) {
-      return; // Let viewport pan handler pick it up
+    if (activeTool === "pan" || activeTool === "arrow" || activeTool === "pen" || spacePressed) {
+      return; // Let viewport pan or drawing tool handler pick it up
     }
     e.stopPropagation();
 
