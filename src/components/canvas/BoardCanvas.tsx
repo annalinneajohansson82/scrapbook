@@ -19,6 +19,7 @@ import {
   rectsIntersect,
   screenToWorld,
   type Camera,
+  type Point,
   type Rect,
 } from "../../utils/coords";
 import { PaperBackdrop } from "./PaperBackdrop";
@@ -50,6 +51,12 @@ export interface BoardCanvasProps {
     updates: Array<{ id: string; input: UpdatePlacementInput }>,
   ) => Promise<void>;
   emptyHint?: ReactNode;
+  /** Invoked when pointer-down occurs on empty canvas while a creation tool (e.g. note, section) is active */
+  onCanvasToolPointerDown?: (
+    tool: CanvasTool,
+    worldPoint: Point,
+    e: ReactPointerEvent<HTMLDivElement>,
+  ) => void;
   /** Extensible world-layer slots for Tickets 06–08 (Sections, Notes, Decors, Arrows & Strokes) */
   sectionsLayer?: ReactNode;
   notesLayer?: ReactNode;
@@ -84,6 +91,7 @@ export function BoardCanvas({
   onPreviewPlacements,
   onCommitPlacements,
   emptyHint,
+  onCanvasToolPointerDown,
   sectionsLayer,
   notesLayer,
   decorsLayer,
@@ -177,6 +185,13 @@ export function BoardCanvas({
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onUp);
+      return;
+    }
+
+    if (activeTool !== "select" && e.button === 0 && onCanvasToolPointerDown) {
+      const rect = getViewportRect();
+      const worldPoint = screenToWorld(e.clientX, e.clientY, rect, cameraRef.current);
+      onCanvasToolPointerDown(activeTool, worldPoint, e);
       return;
     }
 
@@ -388,7 +403,9 @@ export function BoardCanvas({
     ? "cursor-grabbing"
     : activeTool === "pan" || spacePressed
       ? "cursor-grab"
-      : "cursor-default";
+      : activeTool !== "select"
+        ? "cursor-crosshair"
+        : "cursor-default";
 
   return (
     <PaperBackdrop

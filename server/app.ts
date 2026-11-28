@@ -2,12 +2,14 @@ import type { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { openDatabase } from "./db/connection";
 import { createBoardsRepo } from "./db/boardsRepo";
+import { createElementsRepo } from "./db/elementsRepo";
 import { createLibraryRepo } from "./db/libraryRepo";
 import { createPlacementsRepo, PlacementReferenceError } from "./db/placementsRepo";
 import { LocalDiskMediaStore } from "./media/localMediaStore";
 import type { MediaStore } from "./media/mediaStore";
 import { defaultAuthMiddleware, type AuthMiddleware } from "./middleware/auth";
 import { createBoardsRouter } from "./routes/boards";
+import { createBoardElementsRouter, createElementsRouter } from "./routes/elements";
 import { createLibraryRouter } from "./routes/library";
 import { createMediaRouter } from "./routes/media";
 import {
@@ -40,6 +42,7 @@ export function createApp(options: CreateAppOptions): AppInstance {
   const authMiddleware = options.authMiddleware ?? defaultAuthMiddleware;
 
   const placementsRepo = createPlacementsRepo(db);
+  const elementsRepo = createElementsRepo(db);
   const boardsRepo = createBoardsRepo(db, placementsRepo);
   const libraryRepo = createLibraryRepo(db);
 
@@ -50,8 +53,10 @@ export function createApp(options: CreateAppOptions): AppInstance {
   app.use("/api/v1/*", authMiddleware);
 
   app.route("/api/v1/boards", createBoardPlacementsRouter(placementsRepo));
+  app.route("/api/v1/boards", createBoardElementsRouter(elementsRepo));
   app.route("/api/v1/boards", createBoardsRouter(boardsRepo));
   app.route("/api/v1/placements", createPlacementsRouter(placementsRepo));
+  app.route("/api/v1/elements", createElementsRouter(elementsRepo, libraryRepo));
   app.route(
     "/api/v1/library",
     createLibraryRouter({

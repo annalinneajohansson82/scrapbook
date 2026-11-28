@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LibraryItem } from "../shared/schemas";
-import { DEFAULT_PAGE_BACKGROUND } from "../shared/tokens";
+import type { LibraryItem, NotePayload } from "../shared/schemas";
+import { DARK_INK, DEFAULT_PAGE_BACKGROUND } from "../shared/tokens";
 import { defaultApiClient, type ApiClient } from "./api/client";
 import { BoardCanvas } from "./components/canvas/BoardCanvas";
 import { PlacementFrameControls } from "./components/canvas/PlacementFrameControls";
 import { PlacementNode } from "./components/canvas/PlacementNode";
+import {
+  NoteContextControls,
+  NotesLayer,
+  type NoteBoardElement,
+} from "./components/canvas/NoteNode";
 import { ContextBar } from "./components/chrome/ContextBar";
 import { LeftToolbar, type CanvasTool } from "./components/chrome/LeftToolbar";
 import { TopBar } from "./components/chrome/TopBar";
@@ -19,6 +24,11 @@ import "./styles/tokens.css";
 import "./styles/canvas.css";
 import "./styles/frames.css";
 import "./styles/library.css";
+import "./styles/notes.css";
+
+const ENABLED_TOOLS: CanvasTool[] = ["select", "pan", "note"];
+const DEFAULT_NOTE_WIDTH = 220;
+const DEFAULT_NOTE_HEIGHT = 130;
 
 export interface AppProps {
   api?: ApiClient;
@@ -42,6 +52,12 @@ export function App({ api = defaultApiClient }: AppProps) {
     updatePlacementsBatch,
     deletePlacements,
     reorderPlacements,
+    createElement,
+    patchElementLocal,
+    updateElement,
+    deleteElements,
+    reorderElements,
+    promoteNoteElement,
   } = useBoardData(api);
 
   const { camera, zoomIn, zoomOut, resetCamera, zoomAtPoint, panBy } = useCanvasCamera();
@@ -56,6 +72,7 @@ export function App({ api = defaultApiClient }: AppProps) {
   } = useSelection();
 
   const [activeTool, setActiveTool] = useState<CanvasTool>("select");
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
@@ -120,6 +137,7 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const handleSelectBoard = useCallback(
     async (boardId: string) => {
+      setEditingNoteId(null);
       clearSelection();
       await selectBoard(boardId);
     },
@@ -128,6 +146,7 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const handleCreateBoard = useCallback(
     async (name: string) => {
+      setEditingNoteId(null);
       clearSelection();
       await createBoard(name);
     },
@@ -136,6 +155,7 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const handleDeleteBoard = useCallback(
     async (boardId: string) => {
+      setEditingNoteId(null);
       clearSelection();
       await deleteBoard(boardId);
     },
@@ -176,10 +196,68 @@ export function App({ api = defaultApiClient }: AppProps) {
   const placements = activeDetail?.placements ?? [];
   const elements = activeDetail?.elements ?? [];
 
+  const noteElements = useMemo(
+    () => elements.filter((el): el is NoteBoardElement => el.kind === "note"),
+    [elements],
+  );
+
   const selectedPlacements = useMemo(() => {
     const idSet = new Set(selectedPlacementIds);
     return placements.filter((p) => idSet.has(p.id));
   }, [placements, selectedPlacementIds]);
+
+  const selectedElementIds = useMemo(
+    () => selectedItems.filter((item) => item.kind !== "placement").map((item) => item.id),
+    [selectedItems],
+  );
+
+  const handleClearSelection = useCallback(() => {
+    setEditingNoteId(null);
+    clearSelection();
+  }, [clearSelection]);
+
+  const handleCanvasToolPointerDown = useCallback(
+    (tool: CanvasTool, worldPoint: Point) => {
+      if (tool !== "note") return;
+      void (async () => {
+        const created = await createElement({
+          kind: "note",
+          payload: {
+            x: Math.round(worldPoint.x - DEFAULT_NOTE_WIDTH / 2),
+            y: Math.round(worldPoint.y - DEFAULT_NOTE_HEIGHT / 2),
+            w: DEFAULT_NOTE_WIDTH,
+            h: DEFAULT_NOTE_HEIGHT,
+            rotation: 0,
+            text: "",
+            font: "hand",
+            fontSizePt: 20,
+            textColor: DARK_INK,
+            bgColor: "#fef3c7",
+          },
+        });
+        if (created) {
+          selectOnly("note", created.id);
+          setEditingNoteId(created.id);
+          setActiveTool("select");
+        }
+      })();
+    },
+    [createElement, selectOnly],
+  );
+
+  const handlePreviewNote = useCallback(
+    (id: string, payloadPatch: Partial<NotePayload>) => {
+      patchElementLocal(id, { payload: payloadPatch });
+    },
+    [patchElementLocal],
+  );
+
+  const handleCommitNote = useCallback(
+    async (id: string, payloadPatch: Partial<NotePayload>) => {
+      await updateElement(id, { payload: payloadPatch });
+    },
+    [updateElement],
+  );
 
   const handleRemovePlacements = useCallback(
     async (ids: string[]) => {
@@ -187,6 +265,15 @@ export function App({ api = defaultApiClient }: AppProps) {
       await deletePlacements(ids);
     },
     [clearSelection, deletePlacements],
+  );
+
+  const handleRemoveElements = useCallback(
+    async (ids: string[]) => {
+      setEditingNoteId(null);
+      clearSelection();
+      await deleteElements(ids);
+    },
+    [clearSelection, deleteElements],
   );
 
   useEffect(() => {
@@ -200,15 +287,20 @@ export function App({ api = defaultApiClient }: AppProps) {
       if (isEditableTarget(e.target)) return;
 
       if (e.key === "Delete" || e.key === "Backspace") {
-        if (selectedPlacementIds.length > 0) {
+        if (selectedPlacementIds.length > 0 || selectedElementIds.length > 0) {
           e.preventDefault();
-          void handleRemovePlacements(selectedPlacementIds);
+          if (selectedPlacementIds.length > 0) {
+            void handleRemovePlacements(selectedPlacementIds);
+          }
+          if (selectedElementIds.length > 0) {
+            void handleRemoveElements(selectedElementIds);
+          }
         }
         return;
       }
 
       if (e.key === "Escape") {
-        clearSelection();
+        handleClearSelection();
         return;
       }
 
@@ -223,7 +315,13 @@ export function App({ api = defaultApiClient }: AppProps) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [clearSelection, handleRemovePlacements, selectedPlacementIds]);
+  }, [
+    handleClearSelection,
+    handleRemoveElements,
+    handleRemovePlacements,
+    selectedElementIds,
+    selectedPlacementIds,
+  ]);
 
   return (
     <main className="scrapbook-shell">
@@ -256,9 +354,57 @@ export function App({ api = defaultApiClient }: AppProps) {
             onSetCropOpen={(open) => setCropAdjustPlacementId(open ? placement.id : null)}
           />
         )}
+        renderElementControls={(items) => {
+          if (items.length === 1 && items[0].kind === "note") {
+            const note = noteElements.find((n) => n.id === items[0].id);
+            if (!note) return null;
+            return (
+              <NoteContextControls
+                note={note}
+                pageBackground={pageBackground}
+                onUpdateNote={(id, patch) => void handleCommitNote(id, patch)}
+                onBringForward={(id) => void reorderElements([id], "forward")}
+                onSendBackward={(id) => void reorderElements([id], "backward")}
+                onPromoteNote={async (id) => {
+                  await promoteNoteElement(id);
+                }}
+                onRemoveNote={(id) => void handleRemoveElements([id])}
+              />
+            );
+          }
+
+          if (items.length > 1) {
+            return (
+              <>
+                <span className="va-context-title">{items.length} selected</span>
+                <span className="va-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="va-pill-btn danger"
+                  onClick={() => {
+                    if (selectedPlacementIds.length > 0) {
+                      void handleRemovePlacements(selectedPlacementIds);
+                    }
+                    if (selectedElementIds.length > 0) {
+                      void handleRemoveElements(selectedElementIds);
+                    }
+                  }}
+                >
+                  Remove
+                </button>
+              </>
+            );
+          }
+
+          return null;
+        }}
       />
 
-      <LeftToolbar activeTool={activeTool} onSelectTool={setActiveTool} />
+      <LeftToolbar
+        activeTool={activeTool}
+        onSelectTool={setActiveTool}
+        enabledTools={ENABLED_TOOLS}
+      />
 
       <BoardCanvas
         viewportRef={viewportRef}
@@ -271,7 +417,7 @@ export function App({ api = defaultApiClient }: AppProps) {
         onSelectOnly={selectOnly}
         onToggleSelect={toggleSelect}
         onSelectMany={selectMany}
-        onClearSelection={clearSelection}
+        onClearSelection={handleClearSelection}
         onPanBy={panBy}
         onZoomAtPoint={zoomAtPoint}
         onPreviewPlacements={patchPlacementsLocalBatch}
@@ -295,6 +441,23 @@ export function App({ api = defaultApiClient }: AppProps) {
             onCancelEditCaption={() => setEditingCaptionPlacementId(null)}
           />
         )}
+        onCanvasToolPointerDown={handleCanvasToolPointerDown}
+        notesLayer={
+          <NotesLayer
+            notes={noteElements}
+            camera={camera}
+            viewportRef={viewportRef}
+            activeTool={activeTool}
+            editingNoteId={editingNoteId}
+            isSelected={isSelected}
+            onSelectOnly={selectOnly}
+            onToggleSelect={toggleSelect}
+            onStartEdit={setEditingNoteId}
+            onStopEdit={() => setEditingNoteId(null)}
+            onPreviewNote={handlePreviewNote}
+            onCommitNote={handleCommitNote}
+          />
+        }
         emptyHint={
           activeBoard &&
           placements.length === 0 &&

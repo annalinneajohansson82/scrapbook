@@ -1,16 +1,23 @@
 import type {
   Board,
   BoardElement,
+  CreateBoardElementInput,
   CreateBoardInput,
   CreatePlacementInput,
   LibraryItem,
   LibraryListResponse,
   LibraryQuery,
   PlacementWithItem,
+  UpdateBoardElementInput,
   UpdateBoardInput,
   UpdateLibraryItemInput,
   UpdatePlacementInput,
 } from "../../shared/schemas";
+
+export interface PromoteNoteResponse {
+  item: LibraryItem;
+  element: BoardElement;
+}
 
 export interface BoardDetailResponse {
   board: Board;
@@ -183,6 +190,49 @@ export function createApiClient(options?: ApiClientOptions) {
       return requestJson<{ deleted: true; id: string }>(
         `/api/v1/placements/${encodeURIComponent(id)}`,
         { method: "DELETE" },
+      );
+    },
+
+    async createElement(
+      boardId: string,
+      input: CreateBoardElementInput,
+    ): Promise<BoardElement> {
+      return requestJson<BoardElement>(
+        `/api/v1/boards/${encodeURIComponent(boardId)}/elements`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      );
+    },
+
+    async updateElement(
+      id: string,
+      input: UpdateBoardElementInput,
+    ): Promise<BoardElement> {
+      return requestJson<BoardElement>(`/api/v1/elements/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
+    },
+
+    async deleteElement(id: string): Promise<{ deleted: true; id: string }> {
+      return requestJson<{ deleted: true; id: string }>(
+        `/api/v1/elements/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async promoteNoteElement(
+      id: string,
+      options?: { title?: string; tags?: string[] },
+    ): Promise<PromoteNoteResponse> {
+      return requestJson<PromoteNoteResponse>(
+        `/api/v1/elements/${encodeURIComponent(id)}/promote`,
+        {
+          method: "POST",
+          ...(options ? { body: JSON.stringify(options) } : {}),
+        },
       );
     },
   };
