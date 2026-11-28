@@ -1,0 +1,268 @@
+:root {
+  --va-accent: #6366f1;
+  --va-accent-hover: #4f46e5;
+  --va-accent-glow: rgba(99, 102, 241, 0.45);
+  --va-danger: #fda4af;
+  --va-pill-bg: rgba(22, 24, 29, 0.88);
+  --va-toolbar-bg: rgba(22, 24, 29, 0.9);
+  --va-popover-bg: rgba(20, 22, 27, 0.96);
+  --va-drawer-bg: rgba(18, 20, 24, 0.96);
+  --va-card-bg: #20232b;
+  --va-border: rgba(255, 255, 255, 0.1);
+  --va-border-strong: rgba(255, 255, 255, 0.16);
+  --va-text: #f4f4f5;
+  --va-text-secondary: #e4e4e7;
+  --va-text-muted: #a1a1aa;
+  --va-paper-default: #f6f1e7;
+  --va-dark-ink: #231f1d;
+  --va-light-ink: #f4efe6;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background-color: var(--va-paper-default);
+  color: var(--va-dark-ink);
+}
+
+/* The 8 Journal Fonts */
+.font-hand {
+  font-family: "Caveat", "Bradley Hand", cursive;
+}
+.font-script {
+  font-family: "Reenie Beanie", "Caveat", cursive;
+  letter-spacing: 0.02em;
+}
+.font-marker {
+  font-family: "Permanent Marker", "Comic Sans MS", cursive;
+}
+.font-serif {
+  font-family: "Playfair Display", Georgia, serif;
+}
+.font-italic {
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-style: italic;
+}
+.font-display {
+  font-family: "Fraunces", Georgia, serif;
+}
+.font-mono {
+  font-family: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.font-sans {
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+}
+
+/* Variant A Floating Top Bar & Glass Pills */
+.va-top-bar {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+  z-index: 50;
+}
+
+.va-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--va-pill-bg);
+  border: 1px solid var(--va-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 999px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  padding: 6px 10px;
+  color: var(--va-text);
+  font-size: 13px;
+}
+
+.va-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 4px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: -0.01em;
+  user-select: none;
+}
+
+.va-brand-spark {
+  color: #a5b4fc;
+  font-size: 14px;
+}
+
+.va-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 2px;
+}
+
+.va-board-select {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 5px 26px 5px 12px;
+  cursor: pointer;
+  outline: none;
+  max-width: 220px;
+  background-image: linear-gradient(45deg, transparent 50%, #d4d4d8 50%),
+    linear-gradient(135deg, #d4d4d8 50%, transparent 50%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.va-board-select:focus-visible {
+  border-color: var(--va-accent);
+  box-shadow: 0 0 0 2px var(--va-accent-glow);
+}
+
+.va-board-select option {
+  background: #181a20;
+  color: #f4f4f5;
+}
+
+.va-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--va-text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  white-space: nowrap;
+}
+
+.va-pill-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.va-pill-btn:focus-visible {
+  outline: none;
+  border-color: var(--va-accent);
+  box-shadow: 0 0 0 2px var(--va-accent-glow);
+}
+
+.va-pill-btn.primary {
+  background: var(--va-accent);
+  color: #fff;
+}
+
+.va-pill-btn.primary:hover:not(:disabled) {
+  background: var(--va-accent-hover);
+}
+
+.va-pill-btn.danger {
+  color: var(--va-danger);
+}
+
+.va-pill-btn.danger:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fecdd3;
+}
+
+.va-pill-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.va-inline-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.va-inline-input {
+  height: 28px;
+  width: 170px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.va-inline-input:focus {
+  border-color: var(--va-accent);
+  box-shadow: 0 0 0 2px var(--va-accent-glow);
+}
+
+.va-inline-input::placeholder {
+  color: var(--va-text-muted);
+}
+
+.va-status-badge {
+  font-size: 12px;
+  color: var(--va-text-muted);
+  padding: 0 6px;
+}
+
+.va-error-toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  background: rgba(30, 18, 22, 0.94);
+  border: 1px solid rgba(253, 164, 175, 0.45);
+  color: #fecdd3;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+}
+
+/* Contrast-adaptive preview wells (shared by Arrow & Doodles/Lines popovers) */
+.preview-well {
+  width: 100%;
+  height: 36px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6px;
+}
+
+.preview-well.on-light {
+  background: #f3ede2;
+}
+
+.preview-well.on-dark {
+  background: rgba(0, 0, 0, 0.32);
+}

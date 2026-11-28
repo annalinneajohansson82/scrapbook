@@ -1,0 +1,46 @@
+.scrapbook-shell {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.canvas-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  transition: background-color 0.2s ease;
+}
+
+.canvas-bg-image,
+.canvas-bg-scrim,
+.canvas-bg-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.canvas-bg-image {
+  background-position: center;
+}
+
+.canvas-world {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.canvas-empty-hint {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  pointer-events: none;
+  font-size: 15px;
+  opacity: 0.48;
+  user-select: none;
+}
