@@ -3,11 +3,13 @@ import { Hono } from "hono";
 import { openDatabase } from "./db/connection";
 import { createBoardsRepo } from "./db/boardsRepo";
 import { createLibraryRepo } from "./db/libraryRepo";
-import { createPlacementsRepo, PlacementReferenceError } from "./db/placementsRepo";
+import { createPlacementsRepo } from "./db/placementsRepo";
 import { LocalDiskMediaStore } from "./media/localMediaStore";
 import type { MediaStore } from "./media/mediaStore";
 import { defaultAuthMiddleware, type AuthMiddleware } from "./middleware/auth";
 import { createBoardsRouter } from "./routes/boards";
+import { createBookmarkletRouter } from "./routes/bookmarklet";
+import { createCaptureBoardElementsRouter, createCaptureRouter } from "./routes/capture";
 import { createLibraryRouter } from "./routes/library";
 import { createMediaRouter } from "./routes/media";
 import {
@@ -50,6 +52,7 @@ export function createApp(options: CreateAppOptions): AppInstance {
   app.use("/api/v1/*", authMiddleware);
 
   app.route("/api/v1/boards", createBoardPlacementsRouter(placementsRepo));
+  app.route("/api/v1/boards", createCaptureBoardElementsRouter(db));
   app.route("/api/v1/boards", createBoardsRouter(boardsRepo));
   app.route("/api/v1/placements", createPlacementsRouter(placementsRepo));
   app.route(
@@ -57,28 +60,33 @@ export function createApp(options: CreateAppOptions): AppInstance {
     createLibraryRouter({
       libraryRepo,
       mediaStore,
+      boardExists: (boardId) => Boolean(boardsRepo.getBoardById(boardId)),
       onUploadedPlacement: ({ boardId, libraryItem, x, y }) => {
-        try {
-          return placementsRepo.createPlacement(boardId, {
-            libraryItemId: libraryItem.id,
-            x: x ?? 120,
-            y: y ?? 120,
-            rotation: 0,
-            frame: "none",
-            boardNote: "",
-            captionFont: "hand",
-            captionSizePt: 15,
-          });
-        } catch (err) {
-          if (err instanceof PlacementReferenceError) {
-            return null;
-          }
-          throw err;
-        }
+        return placementsRepo.createPlacement(boardId, {
+          libraryItemId: libraryItem.id,
+          x: x ?? 120,
+          y: y ?? 120,
+          rotation: 0,
+          frame: "none",
+          boardNote: "",
+          captionFont: "hand",
+          captionSizePt: 15,
+        });
       },
     }),
   );
   app.route("/api/v1/media", createMediaRouter(mediaStore));
+  app.route(
+    "/api/v1/capture",
+    createCaptureRouter({
+      db,
+      libraryRepo,
+      placementsRepo,
+      mediaStore,
+      fetcher,
+    }),
+  );
+  app.route("/api/v1/bookmarklet", createBookmarkletRouter());
 
   return {
     app,

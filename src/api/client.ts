@@ -1,6 +1,8 @@
 import type {
   Board,
   BoardElement,
+  CapturePayload,
+  CreateBoardElementInput,
   CreateBoardInput,
   CreatePlacementInput,
   LibraryItem,
@@ -11,6 +13,18 @@ import type {
   UpdateLibraryItemInput,
   UpdatePlacementInput,
 } from "../../shared/schemas";
+
+export interface CaptureResponse {
+  item: LibraryItem;
+  placement?: PlacementWithItem;
+}
+
+export interface BookmarkletInfo {
+  origin: string;
+  captureUrl: string;
+  label: string;
+  code: string;
+}
 
 export interface BoardDetailResponse {
   board: Board;
@@ -183,6 +197,31 @@ export function createApiClient(options?: ApiClientOptions) {
       return requestJson<{ deleted: true; id: string }>(
         `/api/v1/placements/${encodeURIComponent(id)}`,
         { method: "DELETE" },
+      );
+    },
+
+    async capture(payload: CapturePayload): Promise<CaptureResponse> {
+      return requestJson<CaptureResponse>("/api/v1/capture", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
+    async getBookmarklet(origin?: string): Promise<BookmarkletInfo> {
+      const qs = origin ? `?origin=${encodeURIComponent(origin)}` : "";
+      return requestJson<BookmarkletInfo>(`/api/v1/bookmarklet${qs}`);
+    },
+
+    async createBoardElement(
+      boardId: string,
+      input: CreateBoardElementInput,
+    ): Promise<BoardElement> {
+      return requestJson<BoardElement>(
+        `/api/v1/boards/${encodeURIComponent(boardId)}/elements`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
       );
     },
   };
