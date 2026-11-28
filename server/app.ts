@@ -45,7 +45,7 @@ export function createApp(options: CreateAppOptions): AppInstance {
 
   const placementsRepo = createPlacementsRepo(db);
   const elementsRepo = createElementsRepo(db);
-  const boardsRepo = createBoardsRepo(db, placementsRepo);
+  const boardsRepo = createBoardsRepo(db, placementsRepo, elementsRepo);
   const libraryRepo = createLibraryRepo(db);
 
   const app = new Hono();
@@ -56,7 +56,7 @@ export function createApp(options: CreateAppOptions): AppInstance {
 
   app.route("/api/v1/boards", createBoardPlacementsRouter(placementsRepo));
   app.route("/api/v1/boards", createBoardElementsRouter(elementsRepo));
-  app.route("/api/v1/boards", createBoardsRouter(boardsRepo));
+  app.route("/api/v1/boards", createBoardsRouter(boardsRepo, mediaStore));
   app.route("/api/v1/placements", createPlacementsRouter(placementsRepo));
   app.route("/api/v1/elements", createElementsRouter(elementsRepo, libraryRepo));
   app.route(

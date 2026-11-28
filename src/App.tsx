@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LibraryItem, NotePayload, SectionPayload } from "../shared/schemas";
-import { defaultInkForBoard, isBoardDark } from "../shared/domain/inkAdaptation";
+import {
+  adaptInkColorForBg,
+  defaultInkForBoard,
+  isBoardDark,
+  syncDefaultInkToBoard,
+} from "../shared/domain/inkAdaptation";
+import type {
+  LibraryItem,
+  NotePayload,
+  PageBackground,
+  SectionPayload,
+  UpdatePageBackgroundInput,
+} from "../shared/schemas";
 import { DARK_INK, DEFAULT_PAGE_BACKGROUND, LIGHT_INK } from "../shared/tokens";
 import { defaultApiClient, type ApiClient, type CaptureResponse } from "./api/client";
 import { BoardCanvas } from "./components/canvas/BoardCanvas";
@@ -19,6 +30,7 @@ import {
   SectionsLayer,
   type SectionBoardElement,
 } from "./components/canvas/SectionNode";
+import { BackgroundPopover } from "./components/chrome/BackgroundPopover";
 import { ContextBar } from "./components/chrome/ContextBar";
 import { LeftToolbar, type CanvasTool } from "./components/chrome/LeftToolbar";
 import { SectionContextControls } from "./components/chrome/SectionContextControls";
@@ -40,6 +52,7 @@ import {
   type Rect,
 } from "./utils/coords";
 import "./styles/tokens.css";
+import "./styles/background.css";
 import "./styles/canvas.css";
 import "./styles/frames.css";
 import "./styles/library.css";
@@ -68,6 +81,8 @@ export function App({ api = defaultApiClient }: AppProps) {
     selectBoard,
     createBoard,
     renameBoard,
+    updatePageBackground,
+    uploadBackgroundImage,
     deleteBoard,
     reloadActiveBoard,
     createPlacement,
@@ -97,9 +112,11 @@ export function App({ api = defaultApiClient }: AppProps) {
   } = useSelection();
 
   const [activeTool, setActiveTool] = useState<CanvasTool>("select");
+  const [customInkColor, setCustomInkColor] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [sectionDraftRect, setSectionDraftRect] = useState<Rect | null>(null);
+  const [bgPopoverOpen, setBgPopoverOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
@@ -268,6 +285,54 @@ export function App({ api = defaultApiClient }: AppProps) {
   const pageBackground = activeBoard?.pageBackground ?? DEFAULT_PAGE_BACKGROUND;
   const placements = activeDetail?.placements ?? [];
   const elements = activeDetail?.elements ?? [];
+  const activeInkColor = customInkColor ?? defaultInkForBoard(pageBackground);
+
+  const prevBoardRef = useRef<{ id: string | null; bg: PageBackground } | null>(null);
+
+  useEffect(() => {
+    if (!activeBoard) return;
+    const prev = prevBoardRef.current;
+    if (!prev || prev.id !== activeBoard.id) {
+      setCustomInkColor((ink) =>
+        ink === null ? null : syncDefaultInkToBoard(ink, activeBoard.pageBackground),
+      );
+    } else if (prev.bg !== activeBoard.pageBackground) {
+      setCustomInkColor((ink) =>
+        ink === null ? null : adaptInkColorForBg(ink, prev.bg, activeBoard.pageBackground),
+      );
+    }
+    prevBoardRef.current = { id: activeBoard.id, bg: activeBoard.pageBackground };
+  }, [activeBoard]);
+
+  const handleToggleBackground = useCallback(() => {
+    setBgPopoverOpen((prev) => {
+      const next = !prev;
+      if (next) setLibraryOpen(false);
+      return next;
+    });
+  }, []);
+
+  const handleToggleLibrary = useCallback(() => {
+    setLibraryOpen((prev) => {
+      const next = !prev;
+      if (next) setBgPopoverOpen(false);
+      return next;
+    });
+  }, []);
+
+  const handleUpdatePageBackground = useCallback(
+    (patch: UpdatePageBackgroundInput) => {
+      void updatePageBackground(patch);
+    },
+    [updatePageBackground],
+  );
+
+  const handleUploadBackgroundImage = useCallback(
+    async (file: File) => {
+      await uploadBackgroundImage(file);
+    },
+    [uploadBackgroundImage],
+  );
 
   const handlePasteImageFiles = useCallback(
     async (files: File[]) => {
@@ -415,6 +480,7 @@ export function App({ api = defaultApiClient }: AppProps) {
   const handleClearSelection = useCallback(() => {
     setEditingNoteId(null);
     setEditingSectionId(null);
+    setBgPopoverOpen(false);
     clearSelection();
   }, [clearSelection]);
 
@@ -603,7 +669,7 @@ export function App({ api = defaultApiClient }: AppProps) {
   ]);
 
   return (
-    <main className="scrapbook-shell">
+    <main className="scrapbook-shell" data-active-ink={activeInkColor}>
       <TopBar
         boards={boards}
         activeBoard={activeBoard}
@@ -612,15 +678,18 @@ export function App({ api = defaultApiClient }: AppProps) {
         onCreateBoard={handleCreateBoard}
         onRenameBoard={renameBoard}
         onDeleteBoard={handleDeleteBoard}
+        backgroundOpen={bgPopoverOpen}
+        onToggleBackground={handleToggleBackground}
         libraryOpen={libraryOpen}
         libraryCount={libraryCount}
-        onToggleLibrary={() => setLibraryOpen((prev) => !prev)}
+        onToggleLibrary={handleToggleLibrary}
         rightSlot={
           <>
             <button
               type="button"
               className="va-pill-btn"
               onClick={() => {
+                setBgPopoverOpen(false);
                 setBookmarkletOpen(false);
                 setCaptureOpen(true);
               }}
@@ -631,6 +700,7 @@ export function App({ api = defaultApiClient }: AppProps) {
               type="button"
               className="va-pill-btn"
               onClick={() => {
+                setBgPopoverOpen(false);
                 setCaptureOpen(false);
                 setBookmarkletOpen(true);
               }}
@@ -641,6 +711,17 @@ export function App({ api = defaultApiClient }: AppProps) {
         }
       />
 
+      {bgPopoverOpen && activeBoard && (
+        <BackgroundPopover
+          api={api}
+          pageBackground={pageBackground}
+          refreshSignal={libraryRefreshSignal}
+          onUpdateBackground={handleUpdatePageBackground}
+          onUploadBackgroundImage={handleUploadBackgroundImage}
+          onClose={() => setBgPopoverOpen(false)}
+        />
+      )}
+
       <ContextBar
         selectedItems={selectedItems}
         selectedPlacements={selectedPlacements}
@@ -648,14 +729,30 @@ export function App({ api = defaultApiClient }: AppProps) {
         onSendBackward={(ids) => void reorderPlacements(ids, "backward")}
         onRemovePlacements={(ids) => void handleRemovePlacements(ids)}
         renderPlacementControls={(placement) => (
-          <PlacementFrameControls
-            placement={placement}
-            editingCaption={editingCaptionPlacementId === placement.id}
-            cropOpen={cropAdjustPlacementId === placement.id}
-            onUpdatePlacement={(id, input) => void updatePlacement(id, input)}
-            onStartEditCaption={handleStartEditCaption}
-            onSetCropOpen={(open) => setCropAdjustPlacementId(open ? placement.id : null)}
-          />
+          <>
+            <PlacementFrameControls
+              placement={placement}
+              editingCaption={editingCaptionPlacementId === placement.id}
+              cropOpen={cropAdjustPlacementId === placement.id}
+              onUpdatePlacement={(id, input) => void updatePlacement(id, input)}
+              onStartEditCaption={handleStartEditCaption}
+              onSetCropOpen={(open) => setCropAdjustPlacementId(open ? placement.id : null)}
+            />
+            {placement.libraryItem.type === "image" && placement.libraryItem.originalKey && (
+              <button
+                type="button"
+                className="va-pill-btn"
+                onClick={() =>
+                  handleUpdatePageBackground({
+                    mode: "image",
+                    imageAssetKey: placement.libraryItem.originalKey!,
+                  })
+                }
+              >
+                Set as BG
+              </button>
+            )}
+          </>
         )}
         renderElementControls={(items) => {
           if (items.length === 1 && items[0].kind === "note") {

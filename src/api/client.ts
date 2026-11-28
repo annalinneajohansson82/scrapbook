@@ -38,6 +38,18 @@ export interface BoardDetailResponse {
   elements: BoardElement[];
 }
 
+export interface UpdateBoardResponse extends Board {
+  elements?: BoardElement[];
+  inkAdapted?: boolean;
+}
+
+export interface UploadBackgroundImageResponse {
+  board: Board;
+  elements: BoardElement[];
+  inkAdapted: boolean;
+  imageAssetKey: string;
+}
+
 export interface UploadLibraryOptions {
   title?: string;
   tags?: string[];
@@ -112,11 +124,26 @@ export function createApiClient(options?: ApiClientOptions) {
       return requestJson<BoardDetailResponse>(`/api/v1/boards/${encodeURIComponent(id)}`);
     },
 
-    async updateBoard(id: string, input: UpdateBoardInput): Promise<Board> {
-      return requestJson<Board>(`/api/v1/boards/${encodeURIComponent(id)}`, {
+    async updateBoard(id: string, input: UpdateBoardInput): Promise<UpdateBoardResponse> {
+      return requestJson<UpdateBoardResponse>(`/api/v1/boards/${encodeURIComponent(id)}`, {
         method: "PATCH",
         body: JSON.stringify(input),
       });
+    },
+
+    async uploadBoardBackgroundImage(
+      id: string,
+      file: File,
+    ): Promise<UploadBackgroundImageResponse> {
+      const form = new FormData();
+      form.append("file", file);
+      return requestJson<UploadBackgroundImageResponse>(
+        `/api/v1/boards/${encodeURIComponent(id)}/background-image`,
+        {
+          method: "POST",
+          body: form,
+        },
+      );
     },
 
     async deleteBoard(id: string): Promise<{ deleted: true; id: string }> {

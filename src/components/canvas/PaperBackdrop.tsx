@@ -16,7 +16,7 @@ export interface PaperBackdropProps {
 function getPatternStyle(pattern: PageBackground["pattern"], dark: boolean): CSSProperties | null {
   if (pattern === "none") return null;
 
-  const lineCol = dark ? "rgba(255,255,255,0.1)" : "rgba(45,38,30,0.12)";
+  const lineCol = dark ? "rgba(255, 255, 255, 0.1)" : "rgba(45, 38, 30, 0.12)";
 
   if (pattern === "dot") {
     return {
@@ -70,6 +70,9 @@ export function PaperBackdrop({
         <>
           <div
             className="canvas-bg-image"
+            data-testid="board-bg-image"
+            data-bg-image-key={pageBackground.imageAssetKey}
+            data-bg-fit={pageBackground.fit}
             style={{
               backgroundImage: `url(/api/v1/media/${pageBackground.imageAssetKey})`,
               backgroundSize: pageBackground.fit === "tile" ? "260px auto" : "cover",
@@ -78,6 +81,8 @@ export function PaperBackdrop({
           />
           <div
             className="canvas-bg-scrim"
+            data-testid="board-bg-scrim"
+            data-bg-dim={String(pageBackground.dim ?? 0.45)}
             style={{
               backgroundColor: `rgba(10, 11, 14, ${pageBackground.dim ?? 0.45})`,
             }}
@@ -89,6 +94,7 @@ export function PaperBackdrop({
         <div
           className="canvas-bg-grid"
           data-testid="board-paper-pattern"
+          data-pattern-polarity={dark ? "dark" : "light"}
           style={patternStyle}
         />
       )}

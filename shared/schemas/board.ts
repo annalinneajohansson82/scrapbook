@@ -32,10 +32,15 @@ export const CreateBoardSchema = z.object({
 });
 export type CreateBoardInput = z.infer<typeof CreateBoardSchema>;
 
+export const UpdatePageBackgroundSchema = PageBackgroundSchema.extend({
+  imageAssetKey: RelativeAssetKeySchema.nullable().optional(),
+}).partial();
+export type UpdatePageBackgroundInput = z.infer<typeof UpdatePageBackgroundSchema>;
+
 export const UpdateBoardSchema = z
   .object({
     name: z.string().trim().min(1, "Board name cannot be empty").max(120).optional(),
-    pageBackground: PageBackgroundSchema.partial().optional(),
+    pageBackground: UpdatePageBackgroundSchema.optional(),
   })
   .refine(
     (data) => data.name !== undefined || data.pageBackground !== undefined,

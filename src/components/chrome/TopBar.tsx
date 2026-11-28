@@ -12,6 +12,8 @@ export interface TopBarProps {
   libraryOpen?: boolean;
   libraryCount?: number;
   onToggleLibrary?: () => void;
+  backgroundOpen?: boolean;
+  onToggleBackground?: () => void;
   rightSlot?: ReactNode;
 }
 
@@ -28,6 +30,8 @@ export function TopBar({
   libraryOpen = false,
   libraryCount = 0,
   onToggleLibrary,
+  backgroundOpen = false,
+  onToggleBackground,
   rightSlot,
 }: TopBarProps) {
   const [mode, setMode] = useState<BarMode>("idle");
@@ -150,6 +154,17 @@ export function TopBar({
       </div>
 
       <div className="va-pill">
+        {onToggleBackground && (
+          <button
+            type="button"
+            className={`va-pill-btn${backgroundOpen ? " primary" : ""}`}
+            aria-expanded={backgroundOpen}
+            disabled={!activeBoard}
+            onClick={onToggleBackground}
+          >
+            🎨 Background
+          </button>
+        )}
         {rightSlot}
         {onToggleLibrary ? (
           <button
