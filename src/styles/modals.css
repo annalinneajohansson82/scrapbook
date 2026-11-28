@@ -1,0 +1,250 @@
+/* Variant A Floating Glass Modals (Quick Capture, Bookmarklet) */
+
+.va-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(10, 11, 15, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.va-modal-card {
+  width: 100%;
+  max-width: 460px;
+  background: var(--va-popover-bg);
+  border: 1px solid var(--va-border-strong);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62);
+  color: var(--va-text);
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.va-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.va-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: -0.01em;
+}
+
+.va-modal-subtitle {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--va-text-muted);
+}
+
+.va-modal-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--va-border);
+  align-self: flex-start;
+}
+
+.va-modal-tab {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--va-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.va-modal-tab.active {
+  background: var(--va-accent);
+  color: #fff;
+}
+
+.va-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.va-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.va-modal-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--va-text-secondary);
+}
+
+.va-modal-input,
+.va-modal-textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 13.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.va-modal-textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.va-modal-input:focus,
+.va-modal-textarea:focus {
+  border-color: var(--va-accent);
+  box-shadow: 0 0 0 2px var(--va-accent-glow);
+}
+
+.va-modal-input::placeholder,
+.va-modal-textarea::placeholder {
+  color: var(--va-text-muted);
+}
+
+.va-modal-checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--va-text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.va-modal-checkbox-row input {
+  accent-color: var(--va-accent);
+  width: 15px;
+  height: 15px;
+}
+
+.va-modal-error {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(253, 164, 175, 0.35);
+  color: #fecdd3;
+  font-size: 12.5px;
+}
+
+.va-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* Bookmarklet Dialog */
+.va-bookmarklet-well {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  text-align: center;
+}
+
+.va-bookmarklet-drag-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: var(--va-accent);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: grab;
+  box-shadow: 0 8px 22px rgba(99, 102, 241, 0.42);
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.va-bookmarklet-drag-btn:hover {
+  background: var(--va-accent-hover);
+  transform: translateY(-1px);
+}
+
+.va-bookmarklet-hint {
+  font-size: 12px;
+  color: var(--va-text-muted);
+}
+
+.va-bookmarklet-endpoint {
+  font-family: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--va-text-secondary);
+  background: rgba(0, 0, 0, 0.28);
+  padding: 8px 10px;
+  border-radius: 8px;
+  word-break: break-all;
+}
+
+/* Status Toast & Canvas File Drop Overlay */
+.va-info-toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  background: rgba(22, 24, 29, 0.94);
+  border: 1px solid rgba(165, 180, 252, 0.4);
+  color: #f4f4f5;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.canvas-file-drop-overlay {
+  position: absolute;
+  inset: 18px;
+  z-index: 45;
+  border-radius: 18px;
+  border: 2.5px dashed var(--va-accent);
+  background: rgba(99, 102, 241, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.canvas-file-drop-pill {
+  background: var(--va-popover-bg);
+  color: #fff;
+  border: 1px solid var(--va-border-strong);
+  border-radius: 999px;
+  padding: 10px 18px;
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}

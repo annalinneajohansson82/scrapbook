@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
@@ -50,6 +51,7 @@ export interface BoardCanvasProps {
   onCommitPlacements: (
     updates: Array<{ id: string; input: UpdatePlacementInput }>,
   ) => Promise<void>;
+  onDropFiles?: (files: File[], worldPoint: Point) => void;
   emptyHint?: ReactNode;
   /** Invoked when pointer-down occurs on empty canvas while a creation tool (e.g. note, section) is active */
   onCanvasToolPointerDown?: (
@@ -90,6 +92,7 @@ export function BoardCanvas({
   onZoomAtPoint,
   onPreviewPlacements,
   onCommitPlacements,
+  onDropFiles,
   emptyHint,
   onCanvasToolPointerDown,
   sectionsLayer,
@@ -101,6 +104,7 @@ export function BoardCanvas({
   const [spacePressed, setSpacePressed] = useState(false);
   const [panning, setPanning] = useState(false);
   const [marqueeRect, setMarqueeRect] = useState<Rect | null>(null);
+  const [fileDropActive, setFileDropActive] = useState(false);
 
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -151,6 +155,43 @@ export function BoardCanvas({
     if (e.deltaY === 0) return;
     const factor = e.deltaY < 0 ? WHEEL_ZOOM_IN : WHEEL_ZOOM_OUT;
     onZoomAtPoint(factor, e.clientX, e.clientY, getViewportRect());
+  }
+
+  function hasTransferFiles(e: ReactDragEvent<HTMLDivElement>): boolean {
+    const dt = e.dataTransfer;
+    if (!dt) return false;
+    if (dt.files && dt.files.length > 0) return true;
+    return Array.from(dt.types ?? []).includes("Files");
+  }
+
+  function handleCanvasDragOver(e: ReactDragEvent<HTMLDivElement>) {
+    if (!onDropFiles || !hasTransferFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!fileDropActive) {
+      setFileDropActive(true);
+    }
+  }
+
+  function handleCanvasDragLeave(e: ReactDragEvent<HTMLDivElement>) {
+    if (!fileDropActive) return;
+    const next = e.relatedTarget as Node | null;
+    if (!next || !e.currentTarget.contains(next)) {
+      setFileDropActive(false);
+    }
+  }
+
+  function handleCanvasDrop(e: ReactDragEvent<HTMLDivElement>) {
+    if (!onDropFiles) return;
+    setFileDropActive(false);
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    e.preventDefault();
+    const rect = getViewportRect();
+    const clientX = Number.isFinite(e.clientX) ? e.clientX : rect.left + rect.width / 2;
+    const clientY = Number.isFinite(e.clientY) ? e.clientY : rect.top + rect.height / 2;
+    const worldPoint = screenToWorld(clientX, clientY, rect, cameraRef.current);
+    onDropFiles(files, worldPoint);
   }
 
   function handleViewportPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
@@ -415,6 +456,9 @@ export function BoardCanvas({
       viewportProps={{
         onWheel: handleWheel,
         onPointerDown: handleViewportPointerDown,
+        onDragOver: handleCanvasDragOver,
+        onDragLeave: handleCanvasDragLeave,
+        onDrop: handleCanvasDrop,
       }}
       worldStyle={{
         transform: `translate3d(${camera.x}px, ${camera.y}px, 0) scale(${camera.zoom})`,
@@ -438,6 +482,13 @@ export function BoardCanvas({
                 height: `${marqueeRect.h}px`,
               }}
             />
+          )}
+          {fileDropActive && (
+            <div className="canvas-file-drop-overlay" data-testid="canvas-file-drop-overlay">
+              <div className="canvas-file-drop-pill">
+                Drop files to save to Library &amp; place on Board
+              </div>
+            </div>
           )}
           {emptyHint}
         </>
