@@ -69,6 +69,7 @@ import { ZoomControls } from "./components/chrome/ZoomControls";
 import { LibraryDrawer } from "./components/library/LibraryDrawer";
 import { BookmarkletModal } from "./components/modals/BookmarkletModal";
 import { QuickCaptureModal } from "./components/modals/QuickCaptureModal";
+import { SettingsModal } from "./components/modals/SettingsModal";
 import { useBoardData } from "./state/useBoardData";
 import { useCanvasCamera } from "./state/useCanvasCamera";
 import { useGlobalPaste } from "./state/useGlobalPaste";
@@ -159,6 +160,8 @@ export function App({ api = defaultApiClient }: AppProps) {
   const [libraryCount, setLibraryCount] = useState(0);
   const [captureOpen, setCaptureOpen] = useState(false);
   const [bookmarkletOpen, setBookmarkletOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [syncingInbox, setSyncingInbox] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [editingCaptionPlacementId, setEditingCaptionPlacementId] = useState<string | null>(null);
   const [cropAdjustPlacementId, setCropAdjustPlacementId] = useState<string | null>(null);
@@ -490,8 +493,40 @@ export function App({ api = defaultApiClient }: AppProps) {
     ],
   );
 
+  const handleSyncInbox = useCallback(async () => {
+    setSyncingInbox(true);
+    setError(null);
+    try {
+      const result = await api.syncInbox();
+      bumpLibraryRefresh();
+      const parts: string[] = [];
+      if (result.imported.length > 0) {
+        parts.push(
+          `imported ${result.imported.length} ${result.imported.length === 1 ? "item" : "items"}`,
+        );
+      }
+      if (result.skipped.length > 0) {
+        parts.push(`skipped ${result.skipped.length}`);
+      }
+      if (result.errors.length > 0) {
+        parts.push(
+          `${result.errors.length} ${result.errors.length === 1 ? "error" : "errors"}`,
+        );
+      }
+      if (parts.length === 0) {
+        showToast("Inbox sync: nothing new to import");
+      } else {
+        showToast(`Inbox sync: ${parts.join(", ")}`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to sync inbox");
+    } finally {
+      setSyncingInbox(false);
+    }
+  }, [api, bumpLibraryRefresh, setError, showToast]);
+
   useGlobalPaste({
-    disabled: captureOpen || bookmarkletOpen,
+    disabled: captureOpen || bookmarkletOpen || settingsOpen,
     onPasteImageFiles: handlePasteImageFiles,
     onPasteUrl: handlePasteUrl,
     onPasteText: handlePasteText,
@@ -936,6 +971,7 @@ export function App({ api = defaultApiClient }: AppProps) {
               onClick={() => {
                 setBgPopoverOpen(false);
                 setBookmarkletOpen(false);
+                setSettingsOpen(false);
                 setCaptureOpen(true);
               }}
             >
@@ -947,10 +983,23 @@ export function App({ api = defaultApiClient }: AppProps) {
               onClick={() => {
                 setBgPopoverOpen(false);
                 setCaptureOpen(false);
+                setSettingsOpen(false);
                 setBookmarkletOpen(true);
               }}
             >
               Bookmarklet
+            </button>
+            <button
+              type="button"
+              className="va-pill-btn"
+              onClick={() => {
+                setBgPopoverOpen(false);
+                setCaptureOpen(false);
+                setBookmarkletOpen(false);
+                setSettingsOpen(true);
+              }}
+            >
+              Settings
             </button>
           </>
         }
@@ -1243,6 +1292,16 @@ export function App({ api = defaultApiClient }: AppProps) {
         api={api}
         open={libraryOpen}
         drawerRef={drawerRef}
+        headerActions={
+          <button
+            type="button"
+            className="va-pill-btn"
+            onClick={() => void handleSyncInbox()}
+            disabled={syncingInbox}
+          >
+            {syncingInbox ? "Syncing…" : "Sync"}
+          </button>
+        }
         onClose={() => setLibraryOpen(false)}
         onCountChange={setLibraryCount}
         refreshSignal={libraryRefreshSignal}
@@ -1307,6 +1366,19 @@ export function App({ api = defaultApiClient }: AppProps) {
         open={bookmarkletOpen}
         api={api}
         onClose={() => setBookmarkletOpen(false)}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        api={api}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={(settings) => {
+          showToast(
+            settings.inboxFolderPath
+              ? `Inbox folder saved`
+              : `Inbox folder cleared`,
+          );
+        }}
       />
 
       {statusToast && (

@@ -5,14 +5,17 @@ import type {
   CreateBoardElementInput,
   CreateBoardInput,
   CreatePlacementInput,
+  InboxSyncResult,
   LibraryItem,
   LibraryListResponse,
   LibraryQuery,
   PlacementWithItem,
+  Settings,
   UpdateBoardElementInput,
   UpdateBoardInput,
   UpdateLibraryItemInput,
   UpdatePlacementInput,
+  UpdateSettingsInput,
 } from "../../shared/schemas";
 
 export interface CaptureResponse {
@@ -286,6 +289,23 @@ export function createApiClient(options?: ApiClientOptions) {
           ...(options ? { body: JSON.stringify(options) } : {}),
         },
       );
+    },
+
+    async getSettings(): Promise<Settings> {
+      return requestJson<Settings>("/api/v1/settings");
+    },
+
+    async updateSettings(input: UpdateSettingsInput): Promise<Settings> {
+      return requestJson<Settings>("/api/v1/settings", {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
+    },
+
+    async syncInbox(): Promise<InboxSyncResult> {
+      return requestJson<InboxSyncResult>("/api/v1/inbox/sync", {
+        method: "POST",
+      });
     },
   };
 }
