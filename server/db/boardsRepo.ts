@@ -3,15 +3,15 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   BoardElementSchema,
   PageBackgroundSchema,
-  PlacementSchema,
   type Board,
   type BoardElement,
   type CreateBoardInput,
   type PageBackground,
-  type Placement,
+  type PlacementWithItem,
   type UpdateBoardInput,
 } from "../../shared/schemas";
 import { DEFAULT_PAGE_BACKGROUND } from "../../shared/tokens";
+import { createPlacementsRepo, type PlacementsRepo } from "./placementsRepo";
 
 interface BoardRow {
   id: string;
@@ -20,25 +20,6 @@ interface BoardRow {
   created_at: string;
   updated_at: string;
   placement_count?: number;
-}
-
-interface PlacementRow {
-  id: string;
-  board_id: string;
-  library_item_id: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  rotation: number;
-  z: number;
-  crop: string | null;
-  frame: string;
-  board_note: string;
-  caption_font: string;
-  caption_size_pt: number;
-  created_at: string;
-  updated_at: string;
 }
 
 interface BoardElementRow {
@@ -53,7 +34,7 @@ interface BoardElementRow {
 
 export interface BoardDetail {
   board: Board;
-  placements: Placement[];
+  placements: PlacementWithItem[];
   elements: BoardElement[];
 }
 
@@ -76,27 +57,6 @@ function mapBoardRow(row: BoardRow): Board {
   return board;
 }
 
-function mapPlacementRow(row: PlacementRow): Placement {
-  return PlacementSchema.parse({
-    id: row.id,
-    boardId: row.board_id,
-    libraryItemId: row.library_item_id,
-    x: row.x,
-    y: row.y,
-    w: row.w,
-    h: row.h,
-    rotation: row.rotation,
-    z: row.z,
-    crop: row.crop ? JSON.parse(row.crop) : null,
-    frame: row.frame,
-    boardNote: row.board_note,
-    captionFont: row.caption_font,
-    captionSizePt: row.caption_size_pt,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  });
-}
-
 function mapElementRow(row: BoardElementRow): BoardElement {
   return BoardElementSchema.parse({
     id: row.id,
@@ -109,7 +69,9 @@ function mapElementRow(row: BoardElementRow): BoardElement {
   });
 }
 
-export function createBoardsRepo(db: DatabaseSync) {
+export function createBoardsRepo(db: DatabaseSync, placementsRepo?: PlacementsRepo) {
+  const placements = placementsRepo ?? createPlacementsRepo(db);
+
   return {
     listBoards(): Board[] {
       const rows = db
@@ -141,15 +103,7 @@ export function createBoardsRepo(db: DatabaseSync) {
       const board = this.getBoardById(id);
       if (!board) return null;
 
-      const placementRows = db
-        .prepare(
-          `SELECT id, board_id, library_item_id, x, y, w, h, rotation, z, crop,
-                  frame, board_note, caption_font, caption_size_pt, created_at, updated_at
-           FROM placements
-           WHERE board_id = ?
-           ORDER BY z ASC, created_at ASC`,
-        )
-        .all(id) as unknown as PlacementRow[];
+      const joinedPlacements = placements.listByBoardId(id);
 
       const elementRows = db
         .prepare(
@@ -162,7 +116,7 @@ export function createBoardsRepo(db: DatabaseSync) {
 
       return {
         board,
-        placements: placementRows.map(mapPlacementRow),
+        placements: joinedPlacements,
         elements: elementRows.map(mapElementRow),
       };
     },

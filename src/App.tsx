@@ -1,186 +1,195 @@
-import { useCallback, useEffect, useState } from "react";
-import type { Board } from "../shared/schemas";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { LibraryItem } from "../shared/schemas";
 import { DEFAULT_PAGE_BACKGROUND } from "../shared/tokens";
-import {
-  defaultApiClient,
-  type ApiClient,
-  type BoardDetailResponse,
-} from "./api/client";
-import { PaperBackdrop } from "./components/canvas/PaperBackdrop";
+import { defaultApiClient, type ApiClient } from "./api/client";
+import { BoardCanvas } from "./components/canvas/BoardCanvas";
+import { ContextBar } from "./components/chrome/ContextBar";
+import { LeftToolbar, type CanvasTool } from "./components/chrome/LeftToolbar";
 import { TopBar } from "./components/chrome/TopBar";
+import { ZoomControls } from "./components/chrome/ZoomControls";
 import { LibraryDrawer } from "./components/library/LibraryDrawer";
+import { useBoardData } from "./state/useBoardData";
+import { useCanvasCamera } from "./state/useCanvasCamera";
+import { usePointerDragToCanvas } from "./state/pointerDrag";
+import { useSelection } from "./state/useSelection";
+import { computeDefaultCardSize, getViewportCenterWorld, type Point } from "./utils/coords";
 import "./styles/tokens.css";
 import "./styles/canvas.css";
 import "./styles/library.css";
-
-const ACTIVE_BOARD_STORAGE_KEY = "scrapbook.activeBoardId";
-const DEFAULT_BOARD_NAME = "My First Spread";
-
-function readSavedBoardId(): string | null {
-  try {
-    return window.localStorage.getItem(ACTIVE_BOARD_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveActiveBoardId(boardId: string | null): void {
-  try {
-    if (boardId) {
-      window.localStorage.setItem(ACTIVE_BOARD_STORAGE_KEY, boardId);
-    } else {
-      window.localStorage.removeItem(ACTIVE_BOARD_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
-}
 
 export interface AppProps {
   api?: ApiClient;
 }
 
 export function App({ api = defaultApiClient }: AppProps) {
-  const [boards, setBoards] = useState<Board[]>([]);
-  const [activeDetail, setActiveDetail] = useState<BoardDetailResponse | null>(null);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [libraryCount, setLibraryCount] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    boards,
+    activeDetail,
+    busy,
+    error,
+    libraryRefreshSignal,
+    selectBoard,
+    createBoard,
+    renameBoard,
+    deleteBoard,
+    reloadActiveBoard,
+    createPlacement,
+    patchPlacementsLocalBatch,
+    updatePlacementsBatch,
+    deletePlacements,
+    reorderPlacements,
+  } = useBoardData(api);
 
-  const loadBoardDetail = useCallback(
-    async (boardId: string) => {
-      const detail = await api.getBoard(boardId);
-      setActiveDetail(detail);
-      saveActiveBoardId(detail.board.id);
+  const { camera, zoomIn, zoomOut, resetCamera, zoomAtPoint, panBy } = useCanvasCamera();
+  const {
+    selectedItems,
+    selectedPlacementIds,
+    isSelected,
+    selectOnly,
+    toggleSelect,
+    selectMany,
+    clearSelection,
+  } = useSelection();
+
+  const [activeTool, setActiveTool] = useState<CanvasTool>("select");
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryExpanded, setLibraryExpanded] = useState(false);
+  const [libraryCount, setLibraryCount] = useState(0);
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const quickAddCascadeRef = useRef(0);
+
+  const handleDropLibraryItem = useCallback(
+    async (item: LibraryItem, worldPoint: Point) => {
+      const size = computeDefaultCardSize(item);
+      const created = await createPlacement({
+        libraryItemId: item.id,
+        x: Math.round(worldPoint.x - size.w / 2),
+        y: Math.round(worldPoint.y - size.h / 2),
+        w: size.w,
+        h: size.h,
+      });
+      if (created) {
+        selectOnly("placement", created.id);
+      }
     },
-    [api],
+    [createPlacement, selectOnly],
   );
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function bootstrap() {
-      setBusy(true);
-      setError(null);
-      try {
-        let list = await api.listBoards();
-        if (list.length === 0) {
-          const created = await api.createBoard({ name: DEFAULT_BOARD_NAME });
-          list = [created];
-        }
-        if (cancelled) return;
-
-        setBoards(list);
-
-        const savedId = readSavedBoardId();
-        const initial = list.find((b) => b.id === savedId) ?? list[0];
-        const detail = await api.getBoard(initial.id);
-        if (cancelled) return;
-
-        setActiveDetail(detail);
-        saveActiveBoardId(detail.board.id);
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load boards");
-        }
-      } finally {
-        if (!cancelled) {
-          setBusy(false);
-        }
-      }
-    }
-
-    void bootstrap();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
+  const { dragState, startLibraryItemDrag } = usePointerDragToCanvas({
+    viewportRef,
+    drawerRef,
+    camera,
+    onDropLibraryItem: handleDropLibraryItem,
+  });
 
   const handleSelectBoard = useCallback(
     async (boardId: string) => {
-      if (!boardId || boardId === activeDetail?.board.id) return;
-      setBusy(true);
-      setError(null);
-      try {
-        await loadBoardDetail(boardId);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to switch board");
-      } finally {
-        setBusy(false);
-      }
+      clearSelection();
+      await selectBoard(boardId);
     },
-    [activeDetail?.board.id, loadBoardDetail],
+    [clearSelection, selectBoard],
   );
 
   const handleCreateBoard = useCallback(
     async (name: string) => {
-      setBusy(true);
-      setError(null);
-      try {
-        const created = await api.createBoard({ name });
-        setBoards((prev) => [...prev, created]);
-        await loadBoardDetail(created.id);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to create board");
-      } finally {
-        setBusy(false);
-      }
+      clearSelection();
+      await createBoard(name);
     },
-    [api, loadBoardDetail],
-  );
-
-  const handleRenameBoard = useCallback(
-    async (boardId: string, name: string) => {
-      setBusy(true);
-      setError(null);
-      try {
-        const updated = await api.updateBoard(boardId, { name });
-        setBoards((prev) => prev.map((b) => (b.id === boardId ? updated : b)));
-        setActiveDetail((prev) =>
-          prev && prev.board.id === boardId ? { ...prev, board: updated } : prev,
-        );
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to rename board");
-      } finally {
-        setBusy(false);
-      }
-    },
-    [api],
+    [clearSelection, createBoard],
   );
 
   const handleDeleteBoard = useCallback(
     async (boardId: string) => {
-      if (boards.length <= 1) return;
-      setBusy(true);
-      setError(null);
-      try {
-        const idx = boards.findIndex((b) => b.id === boardId);
-        await api.deleteBoard(boardId);
-        const remaining = boards.filter((b) => b.id !== boardId);
+      clearSelection();
+      await deleteBoard(boardId);
+    },
+    [clearSelection, deleteBoard],
+  );
 
-        if (remaining.length === 0) {
-          const fallback = await api.createBoard({ name: DEFAULT_BOARD_NAME });
-          setBoards([fallback]);
-          await loadBoardDetail(fallback.id);
-          return;
-        }
+  const handleQuickAddItem = useCallback(
+    async (item: LibraryItem) => {
+      const rect = viewportRef.current?.getBoundingClientRect() ?? {
+        left: 0,
+        top: 0,
+        width: 1200,
+        height: 800,
+      };
+      const rightInset = libraryOpen && !libraryExpanded ? 360 : 0;
+      const center = getViewportCenterWorld(rect, camera, rightInset);
+      const size = computeDefaultCardSize(item);
+      const offset = (quickAddCascadeRef.current % 6) * 24;
+      quickAddCascadeRef.current += 1;
 
-        setBoards(remaining);
-        const nextBoard = remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0];
-        await loadBoardDetail(nextBoard.id);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to delete board");
-      } finally {
-        setBusy(false);
+      const created = await createPlacement({
+        libraryItemId: item.id,
+        x: Math.round(center.x - size.w / 2 + offset),
+        y: Math.round(center.y - size.h / 2 + offset),
+        w: size.w,
+        h: size.h,
+      });
+
+      if (created) {
+        selectOnly("placement", created.id);
       }
     },
-    [api, boards, loadBoardDetail],
+    [camera, createPlacement, libraryExpanded, libraryOpen, selectOnly],
   );
 
   const activeBoard = activeDetail?.board ?? null;
   const pageBackground = activeBoard?.pageBackground ?? DEFAULT_PAGE_BACKGROUND;
+  const placements = activeDetail?.placements ?? [];
+  const elements = activeDetail?.elements ?? [];
+
+  const selectedPlacements = useMemo(() => {
+    const idSet = new Set(selectedPlacementIds);
+    return placements.filter((p) => idSet.has(p.id));
+  }, [placements, selectedPlacementIds]);
+
+  const handleRemovePlacements = useCallback(
+    async (ids: string[]) => {
+      clearSelection();
+      await deletePlacements(ids);
+    },
+    [clearSelection, deletePlacements],
+  );
+
+  useEffect(() => {
+    function isEditableTarget(target: EventTarget | null): boolean {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+    }
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (isEditableTarget(e.target)) return;
+
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedPlacementIds.length > 0) {
+          e.preventDefault();
+          void handleRemovePlacements(selectedPlacementIds);
+        }
+        return;
+      }
+
+      if (e.key === "Escape") {
+        clearSelection();
+        return;
+      }
+
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === "v" || e.key === "V") {
+          setActiveTool("select");
+        } else if (e.key === "h" || e.key === "H") {
+          setActiveTool("pan");
+        }
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [clearSelection, handleRemovePlacements, selectedPlacementIds]);
 
   return (
     <main className="scrapbook-shell">
@@ -190,30 +199,91 @@ export function App({ api = defaultApiClient }: AppProps) {
         busy={busy}
         onSelectBoard={(id) => void handleSelectBoard(id)}
         onCreateBoard={handleCreateBoard}
-        onRenameBoard={handleRenameBoard}
+        onRenameBoard={renameBoard}
         onDeleteBoard={handleDeleteBoard}
         libraryOpen={libraryOpen}
         libraryCount={libraryCount}
         onToggleLibrary={() => setLibraryOpen((prev) => !prev)}
       />
 
-      <PaperBackdrop pageBackground={pageBackground}>
-        {activeBoard &&
-          activeDetail &&
-          activeDetail.placements.length === 0 &&
-          activeDetail.elements.length === 0 && (
+      <ContextBar
+        selectedItems={selectedItems}
+        selectedPlacements={selectedPlacements}
+        onBringForward={(ids) => void reorderPlacements(ids, "forward")}
+        onSendBackward={(ids) => void reorderPlacements(ids, "backward")}
+        onRemovePlacements={(ids) => void handleRemovePlacements(ids)}
+      />
+
+      <LeftToolbar activeTool={activeTool} onSelectTool={setActiveTool} />
+
+      <BoardCanvas
+        viewportRef={viewportRef}
+        pageBackground={pageBackground}
+        camera={camera}
+        activeTool={activeTool}
+        placements={placements}
+        isSelected={isSelected}
+        selectedPlacementIds={selectedPlacementIds}
+        onSelectOnly={selectOnly}
+        onToggleSelect={toggleSelect}
+        onSelectMany={selectMany}
+        onClearSelection={clearSelection}
+        onPanBy={panBy}
+        onZoomAtPoint={zoomAtPoint}
+        onPreviewPlacements={patchPlacementsLocalBatch}
+        onCommitPlacements={updatePlacementsBatch}
+        emptyHint={
+          activeBoard &&
+          placements.length === 0 &&
+          elements.length === 0 && (
             <div className="canvas-empty-hint font-hand">
               {activeBoard.name} — ready for your spread
             </div>
-          )}
-      </PaperBackdrop>
+          )
+        }
+      />
+
+      <ZoomControls
+        zoom={camera.zoom}
+        onZoomIn={() => zoomIn(viewportRef.current?.getBoundingClientRect())}
+        onZoomOut={() => zoomOut(viewportRef.current?.getBoundingClientRect())}
+        onResetZoom={resetCamera}
+        drawerSideOpen={libraryOpen && !libraryExpanded}
+      />
 
       <LibraryDrawer
         api={api}
         open={libraryOpen}
+        drawerRef={drawerRef}
         onClose={() => setLibraryOpen(false)}
         onCountChange={setLibraryCount}
+        refreshSignal={libraryRefreshSignal}
+        onQuickAdd={(item) => void handleQuickAddItem(item)}
+        onDragStartItem={startLibraryItemDrag}
+        onLibraryMutated={() => void reloadActiveBoard()}
+        onExpandedChange={setLibraryExpanded}
       />
+
+      {dragState && (
+        <div
+          className="va-drag-ghost"
+          data-testid="drag-ghost"
+          style={{
+            left: `${dragState.clientX}px`,
+            top: `${dragState.clientY}px`,
+          }}
+        >
+          {(dragState.item.thumbUrl ?? dragState.item.originalUrl) &&
+            dragState.item.type !== "video" && (
+              <img
+                src={dragState.item.thumbUrl ?? dragState.item.originalUrl ?? ""}
+                alt=""
+                draggable={false}
+              />
+            )}
+          <div className="va-drag-ghost-label">{dragState.item.title}</div>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="va-error-toast">

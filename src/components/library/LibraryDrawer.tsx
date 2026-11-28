@@ -7,6 +7,7 @@ import {
   type DragEvent,
   type PointerEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import type { LibraryItem, TagSummary, UpdateLibraryItemInput } from "../../../shared/schemas";
 import type { ApiClient } from "../../api/client";
@@ -16,11 +17,14 @@ export interface LibraryDrawerProps {
   api: ApiClient;
   open: boolean;
   onClose: () => void;
+  drawerRef?: Ref<HTMLElement>;
   headerActions?: ReactNode;
   onQuickAdd?: (item: LibraryItem) => void;
   onDragStartItem?: (item: LibraryItem, e: PointerEvent<HTMLElement>) => void;
   refreshSignal?: number;
   onCountChange?: (total: number) => void;
+  onLibraryMutated?: () => void;
+  onExpandedChange?: (expanded: boolean) => void;
 }
 
 const ACCEPTED_FILE_TYPES =
@@ -30,11 +34,14 @@ export function LibraryDrawer({
   api,
   open,
   onClose,
+  drawerRef,
   headerActions,
   onQuickAdd,
   onDragStartItem,
   refreshSignal = 0,
   onCountChange,
+  onLibraryMutated,
+  onExpandedChange,
 }: LibraryDrawerProps) {
   const [expanded, setExpanded] = useState(false);
   const [items, setItems] = useState<LibraryItem[]>([]);
@@ -141,20 +148,29 @@ export function LibraryDrawer({
     async (id: string, input: UpdateLibraryItemInput) => {
       await api.updateLibraryItem(id, input);
       await fetchLibrary();
+      onLibraryMutated?.();
     },
-    [api, fetchLibrary],
+    [api, fetchLibrary, onLibraryMutated],
   );
 
   const handleDeleteItem = useCallback(
     async (id: string) => {
       await api.deleteLibraryItem(id);
       await fetchLibrary();
+      onLibraryMutated?.();
     },
-    [api, fetchLibrary],
+    [api, fetchLibrary, onLibraryMutated],
   );
+
+  function toggleExpanded() {
+    const next = !expanded;
+    setExpanded(next);
+    onExpandedChange?.(next);
+  }
 
   return (
     <aside
+      ref={drawerRef}
       className={`va-drawer${open ? " open" : ""}${expanded ? " expanded" : ""}`}
       aria-label="Library"
       aria-hidden={!open}
@@ -196,7 +212,7 @@ export function LibraryDrawer({
             <button
               type="button"
               className="va-pill-btn"
-              onClick={() => setExpanded((prev) => !prev)}
+              onClick={toggleExpanded}
             >
               {expanded ? "Split Drawer" : "Full Screen"}
             </button>
