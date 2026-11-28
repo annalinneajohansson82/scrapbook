@@ -4,14 +4,14 @@
 
 **Blocked by:** 01: App Foundation, Local Server & First Board Shell
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **References:** Spec `.scratch/scrapbook-v1/spec.md`, ADR-0001, ADR-0002, ADR-0003, prototype branch `prototype/junk-journal-ui`.
 
-- [ ] `POST /api/v1/library/upload` accepts multipart uploads for images/GIFs, short videos, and `.txt`/`.md` note files, storing originals + generated `.webp` display thumbnails in `MediaStore` (for images) and readable text content (for notes).
-- [ ] `GET /api/v1/library` supports `q` (title/tag/content search), `tag`, `cursor`, `limit`, and `updatedSince`, returning relative `originalUrl`/`thumbUrl` and a count of Boards using each Library Item.
-- [ ] `PATCH /api/v1/library/:id` updates shared title, tags, and source URL; `DELETE /api/v1/library/:id` deletes the record and removes its files from `MediaStore`.
-- [ ] The slide-out Library drawer renders a responsive masonry grid (2 columns in drawer mode, multi-column in full-screen mode) showing images, inline-playable video badges, and readable note previews.
-- [ ] Dragging local files onto the Library drawer or using the upload picker immediately saves and displays them in the masonry wall without page reload.
-- [ ] Search input and tag chips filter the Library live, and users can edit an item's title/tags or delete it from the Library.
-- [ ] Covered by HTTP seam tests (upload, thumbnail creation, pagination, search/tag filter, metadata edit, file cleanup on delete) and UI seam tests.
+- [x] `POST /api/v1/library/upload` accepts multipart uploads for images/GIFs, short videos, and `.txt`/`.md` note files, storing originals + generated `.webp` display thumbnails in `MediaStore` (for images) and readable text content (for notes).
+- [x] `GET /api/v1/library` supports `q` (title/tag/content search), `tag`, `cursor`, `limit`, and `updatedSince`, returning relative `originalUrl`/`thumbUrl` and a count of Boards using each Library Item.
+- [x] `PATCH /api/v1/library/:id` updates shared title, tags, and source URL; `DELETE /api/v1/library/:id` deletes the record and removes its files from `MediaStore`.
+- [x] The slide-out Library drawer renders a responsive masonry grid (2 columns in drawer mode, multi-column in full-screen mode) showing images, inline-playable video badges, and readable note previews.
+- [x] Dragging local files onto the Library drawer or using the upload picker immediately saves and displays them in the masonry wall without page reload.
+- [x] Search input and tag chips filter the Library live, and users can edit an item's title/tags or delete it from the Library.
+- [x] Covered by HTTP seam tests (upload, thumbnail creation, pagination, search/tag filter, metadata edit, file cleanup on delete) and UI seam tests.

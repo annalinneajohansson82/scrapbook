@@ -4,13 +4,13 @@
 
 **Blocked by:** 02: Central Masonry Library & Local File Upload/Drop, 03: Freeform Board Canvas & Library Placements
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **References:** Spec `.scratch/scrapbook-v1/spec.md`, ADR-0001, ADR-0002, ADR-0003.
 
-- [ ] `POST /api/v1/capture` accepts `{ url?, text?, title?, tags?, boardId?, x?, y? }`, uses an injected `fetcher` to download image/GIF URLs locally into `MediaStore` (original + `.webp` thumbnail), or scrapes webpage title + `og:image`/`twitter:image` thumbnail into a local `bookmark` Library Item (gracefully falling back when metadata/thumbnail is unavailable).
-- [ ] If `boardId` is supplied with `POST /api/v1/capture` (or file upload), the server creates both the Library Item and the Board Placement atomically.
-- [ ] Pressing `Ctrl+V` anywhere outside text inputs pastes clipboard images (saved to Library + placed on active Board), URLs (routed to `/api/v1/capture`), or plain text (created as a Board Note).
-- [ ] Dropping a local file directly onto the Board canvas saves it to the Library and places it at the drop coordinates.
-- [ ] `GET /api/v1/bookmarklet` (and an accessible UI dialog inside the app) provides a one-click draggable Bookmarklet that posts the active browser page URL/title to `/api/v1/capture` with working CORS headers and brief confirmation feedback.
-- [ ] Covered by HTTP seam tests (with fake `fetcher` verifying image download, webpage scraping, fallback handling, CORS headers, and atomic Library+Placement creation) and UI seam tests.
+- [x] `POST /api/v1/capture` accepts `{ url?, text?, title?, tags?, boardId?, x?, y? }`, uses an injected `fetcher` to download image/GIF URLs locally into `MediaStore` (original + `.webp` thumbnail), or scrapes webpage title + `og:image`/`twitter:image` thumbnail into a local `bookmark` Library Item (gracefully falling back when metadata/thumbnail is unavailable).
+- [x] If `boardId` is supplied with `POST /api/v1/capture` (or file upload), the server creates both the Library Item and the Board Placement atomically.
+- [x] Pressing `Ctrl+V` anywhere outside text inputs pastes clipboard images (saved to Library + placed on active Board), URLs (routed to `/api/v1/capture`), or plain text (created as a Board Note).
+- [x] Dropping a local file directly onto the Board canvas saves it to the Library and places it at the drop coordinates.
+- [x] `GET /api/v1/bookmarklet` (and an accessible UI dialog inside the app) provides a one-click draggable Bookmarklet that posts the active browser page URL/title to `/api/v1/capture` with working CORS headers and brief confirmation feedback.
+- [x] Covered by HTTP seam tests (with fake `fetcher` verifying image download, webpage scraping, fallback handling, CORS headers, and atomic Library+Placement creation) and UI seam tests.
