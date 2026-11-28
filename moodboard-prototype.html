@@ -1,0 +1,3799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Moodboard UI Prototype — Digital Junk Journal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Cormorant+Garamond:ital,wght@0,600;1,600&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Permanent+Marker&family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Reenie+Beanie&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+<!--
+  PROTOTYPE PLAN:
+  Three structurally different UI & workflow variants of the personal local-first moodboard webapp
+  (Central Masonry Library + Freeform Whiteboard Canvas), switchable via ?variant=A|B|C and the
+  floating bottom switcher bar:
+    - Variant A: Dark Gallery + Slide-Out Library Drawer (full-bleed canvas, floating pills, contextual menu)
+    - Variant B: Warm Tactile Studio — Persistent Split-Pane (Library left, Canvas right, board tabs, labeled ribbon)
+    - Variant C: Eagle / Workstation — Sidebar Nav + Filmstrip Shelf + Docked Inspector (Library & Boards as peers)
+  Throwaway code: in-memory state only, no persistence, focused on feeling layout & interaction differences.
+-->
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; }
+  button, input, textarea, select { font-family: inherit; }
+  button { cursor: pointer; border: none; background: none; color: inherit; }
+
+  #app { width: 100%; height: 100%; position: relative; }
+
+  /* ================= CANVAS CORE (shared mechanics, themed per variant) ================= */
+  .canvas-viewport {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    touch-action: none;
+  }
+  .canvas-bg-image {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .canvas-bg-scrim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .canvas-bg-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-size: 26px 26px;
+  }
+  .va-bg-popover {
+    position: fixed;
+    top: 66px;
+    right: 16px;
+    width: 290px;
+    background: rgba(20, 22, 27, 0.96);
+    border: 1px solid rgba(255,255,255,0.12);
+    backdrop-filter: blur(18px);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.58);
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    font-size: 12px;
+    color: #f4f4f5;
+  }
+  .va-bg-swatches {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .va-bg-swatch {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 2px solid rgba(255,255,255,0.22);
+    cursor: pointer;
+    transition: transform 0.1s, border-color 0.1s;
+  }
+  .va-bg-swatch:hover { transform: scale(1.1); }
+  .va-bg-swatch.active { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99,102,241,0.45); }
+  .va-bg-thumbs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .va-bg-thumb {
+    height: 44px;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 2px solid transparent;
+    cursor: pointer;
+    background: #27272a;
+  }
+  .va-bg-thumb.active { border-color: #6366f1; }
+  .va-bg-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  /* ================= JUNK JOURNAL FRAMES, FONTS, DECOR & POPOVERS ================= */
+  .font-hand { font-family: "Caveat", "Bradley Hand", cursive !important; }
+  .font-script { font-family: "Reenie Beanie", "Caveat", cursive !important; letter-spacing: 0.02em; }
+  .font-marker { font-family: "Permanent Marker", "Comic Sans MS", cursive !important; }
+  .font-serif { font-family: "Playfair Display", Georgia, serif !important; }
+  .font-italic { font-family: "Cormorant Garamond", Georgia, serif !important; font-style: italic; }
+  .font-display { font-family: "Fraunces", Georgia, serif !important; }
+  .font-mono { font-family: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace !important; }
+  .font-sans { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif !important; }
+
+  .canvas-node.frame-polaroid .canvas-node-inner {
+    display: flex;
+    flex-direction: column;
+    background: #faf6ee;
+    padding: 10px 10px 0 10px;
+    border-radius: 3px;
+    box-shadow: 0 14px 32px rgba(0,0,0,0.4), 0 1px 3px rgba(0,0,0,0.22);
+  }
+  .polaroid-photo {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+    border-radius: 1px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.1);
+  }
+  .polaroid-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    pointer-events: none;
+  }
+  .canvas-node-inner.cropped .polaroid-photo img {
+    transform: scale(1.38);
+    transform-origin: center center;
+  }
+  .polaroid-chin {
+    min-height: 44px;
+    padding: 6px 6px 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: #2f2822;
+    font-size: 18px;
+    line-height: 1.15;
+    cursor: text;
+    word-break: break-word;
+  }
+  .polaroid-placeholder {
+    font-size: 13px;
+    opacity: 0.34;
+    font-style: italic;
+  }
+
+  /* Section border & label variants */
+  .canvas-section {
+    position: absolute;
+    border-radius: 12px;
+  }
+  .canvas-section-svg-border {
+    position: absolute;
+    inset: -3px;
+    width: calc(100% + 6px);
+    height: calc(100% + 6px);
+    pointer-events: none;
+    overflow: visible;
+  }
+  .canvas-section-label.label-pill {
+    top: -32px;
+    left: 6px;
+    padding: 3px 11px;
+    border-radius: 999px;
+    background: rgba(99,102,241,0.18);
+  }
+  .canvas-section-label.label-tape {
+    top: -16px;
+    left: 16px;
+    padding: 3px 14px;
+    border-radius: 2px;
+    background: rgba(242, 204, 143, 0.84);
+    color: #2a2118 !important;
+    transform: rotate(-1.4deg);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.22);
+  }
+  .canvas-section-label.label-tab {
+    top: -28px;
+    left: 12px;
+    padding: 4px 14px 3px;
+    border-radius: 8px 8px 0 0;
+    border: 1.5px solid currentColor;
+    border-bottom: none;
+    background: rgba(128,128,128,0.12);
+  }
+  .canvas-section-label.label-underline {
+    top: -32px;
+    left: 4px;
+    padding: 2px 4px;
+    background: transparent;
+    border-bottom: 2px solid currentColor;
+    border-radius: 0;
+  }
+  .canvas-section-label.label-plain {
+    top: -30px;
+    left: 4px;
+    padding: 2px 4px;
+    background: transparent;
+  }
+  .arrow-endpoint-handle {
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2.5px solid #6366f1;
+    transform: translate(-50%, -50%);
+    cursor: grab;
+    z-index: 40;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  }
+  .va-decor-tabs {
+    display: flex;
+    gap: 4px;
+    background: rgba(255,255,255,0.05);
+    padding: 3px;
+    border-radius: 9px;
+  }
+  .va-decor-tab {
+    flex: 1;
+    padding: 5px 4px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #a1a1aa;
+    text-align: center;
+  }
+  .va-decor-tab.active { background: #6366f1; color: #fff; }
+  .va-decor-popover {
+    width: 274px !important;
+    max-height: 76vh;
+  }
+  .va-decor-grid {
+    max-height: 44vh;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .canvas-node.frame-torn .canvas-node-inner {
+    border-radius: 2px;
+    clip-path: polygon(
+      1% 2%, 8% 0%, 16% 2%, 25% 0%, 34% 2%, 44% 0%, 54% 2%, 63% 0%, 73% 2%, 83% 0%, 92% 2%, 99% 1%,
+      100% 10%, 98% 20%, 100% 32%, 98% 45%, 100% 58%, 99% 72%, 100% 85%, 99% 98%,
+      91% 100%, 82% 98%, 71% 100%, 60% 98%, 49% 100%, 38% 98%, 27% 100%, 17% 98%, 7% 100%, 1% 98%,
+      0% 87%, 2% 74%, 0% 60%, 2% 46%, 0% 33%, 2% 18%
+    );
+    filter: drop-shadow(0 8px 16px rgba(0,0,0,0.35));
+  }
+  .frame-tape-strip {
+    position: absolute;
+    width: 66px;
+    height: 20px;
+    background: repeating-linear-gradient(
+      45deg,
+      rgba(244, 211, 161, 0.72),
+      rgba(244, 211, 161, 0.72) 6px,
+      rgba(232, 184, 120, 0.56) 6px,
+      rgba(232, 184, 120, 0.56) 12px
+    );
+    box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+    pointer-events: none;
+    z-index: 10;
+  }
+  .frame-tape-left { top: -8px; left: -14px; transform: rotate(-28deg); }
+  .frame-tape-right { top: -8px; right: -14px; transform: rotate(24deg); }
+
+  .node-sticky.is-transparent {
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 6px 8px;
+  }
+  .node-sticky.is-transparent .node-sticky-foot { display: none; }
+
+  .canvas-decor {
+    position: absolute;
+    transform-origin: center center;
+    cursor: grab;
+  }
+  .canvas-decor.selected {
+    outline: 1.5px dashed #6366f1;
+    outline-offset: 4px;
+    border-radius: 6px;
+  }
+  .canvas-decor svg { width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; }
+
+  .va-decor-popover {
+    position: fixed;
+    left: 72px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 244px;
+    background: rgba(20, 22, 27, 0.96);
+    border: 1px solid rgba(255,255,255,0.12);
+    backdrop-filter: blur(18px);
+    border-radius: 14px;
+    padding: 13px;
+    box-shadow: 0 18px 44px rgba(0,0,0,0.58);
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    color: #f4f4f5;
+    font-size: 12px;
+  }
+  .va-decor-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+  }
+  .va-decor-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 6px;
+    border-radius: 9px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.08);
+    color: #e4e4e7;
+    font-size: 11px;
+    cursor: grab;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .va-decor-item:hover { background: rgba(99,102,241,0.2); border-color: #6366f1; }
+  .va-decor-item.active { background: rgba(99,102,241,0.26); border-color: #6366f1; color: #fff; box-shadow: inset 0 0 0 1px rgba(99,102,241,0.5); }
+  .preview-well {
+    width: 100%;
+    height: 36px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 6px;
+  }
+  .preview-well.on-light { background: #f3ede2; }
+  .preview-well.on-dark { background: rgba(0,0,0,0.32); }
+  .pt-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 999px;
+    padding: 2px 6px;
+    font-size: 11.5px;
+    color: #fff;
+  }
+  .pt-stepper button {
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: #e4e4e7;
+  }
+  .pt-stepper button:hover { background: rgba(255,255,255,0.16); }
+  .pt-stepper input {
+    width: 34px;
+    background: transparent;
+    border: none;
+    color: #fff;
+    font-size: 11.5px;
+    text-align: center;
+    outline: none;
+    -moz-appearance: textfield;
+  }
+  .pt-stepper input::-webkit-outer-spin-button,
+  .pt-stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .drop-decor-active {
+    outline: 2px dashed #6366f1;
+    outline-offset: -8px;
+  }
+
+  .va-ink-pill {
+    position: fixed;
+    left: 72px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: rgba(20, 22, 27, 0.94);
+    border: 1px solid rgba(255,255,255,0.12);
+    backdrop-filter: blur(14px);
+    border-radius: 14px;
+    padding: 10px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.52);
+    z-index: 65;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 11.5px;
+    color: #e4e4e7;
+  }
+  .mini-swatch {
+    width: 19px;
+    height: 19px;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255,255,255,0.28);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+  }
+  .mini-swatch.active { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99,102,241,0.5); }
+  .ctx-select {
+    background: rgba(255,255,255,0.08);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 999px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    outline: none;
+    cursor: pointer;
+  }
+  .ctx-select option { background: #181a20; color: #fff; }
+  .va-context-bar {
+    max-width: 92vw;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .canvas-viewport.tool-pan { cursor: grab; }
+  .canvas-viewport.tool-pan.panning { cursor: grabbing; }
+  .canvas-viewport.tool-pen,
+  .canvas-viewport.tool-arrow,
+  .canvas-viewport.tool-section,
+  .canvas-viewport.tool-note { cursor: crosshair; }
+
+  .canvas-world {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
+  .canvas-svg-layer {
+    position: absolute;
+    top: -4000px;
+    left: -4000px;
+    width: 8000px;
+    height: 8000px;
+    pointer-events: none;
+    overflow: visible;
+  }
+  .canvas-svg-layer .interactive-svg { pointer-events: stroke; cursor: pointer; }
+
+  .canvas-section {
+    position: absolute;
+    border-radius: 12px;
+    border: 2px dashed rgba(128,128,128,0.45);
+    background: rgba(128,128,128,0.06);
+  }
+  .canvas-section.selected {
+    border-style: solid;
+    border-color: #6366f1;
+    box-shadow: 0 0 0 2px rgba(99,102,241,0.22);
+  }
+  .canvas-section-label {
+    position: absolute;
+    top: -28px;
+    left: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: rgba(99,102,241,0.16);
+    color: inherit;
+    white-space: nowrap;
+    cursor: text;
+  }
+
+  .canvas-node {
+    position: absolute;
+    transform-origin: center center;
+    border-radius: 8px;
+    transition: box-shadow 0.12s ease;
+  }
+  .canvas-node.selected {
+    outline: 2px solid #6366f1;
+    outline-offset: 2px;
+  }
+  .canvas-node-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+  }
+  .canvas-node-inner.cropped img {
+    object-fit: cover;
+    transform: scale(1.38);
+    transform-origin: center center;
+  }
+  .canvas-node-inner img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+    pointer-events: none;
+  }
+  .node-crop-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(15,16,18,0.78);
+    color: #fff;
+    pointer-events: none;
+  }
+  .node-board-note {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 6px 8px;
+    font-size: 11px;
+    line-height: 1.3;
+    background: rgba(12,13,16,0.78);
+    color: #f4f4f5;
+    backdrop-filter: blur(6px);
+    pointer-events: none;
+  }
+  .node-bookmark-card {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    background: #1d1f26;
+    color: #f4f4f5;
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+  .variant-B .node-bookmark-card {
+    background: #fffdf9;
+    color: #241f1a;
+    border: 1px solid rgba(36,31,26,0.14);
+  }
+  .node-bookmark-thumb {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .node-bookmark-meta {
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .node-bookmark-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .node-bookmark-url { font-size: 10.5px; opacity: 0.65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .node-video-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    background: rgba(0,0,0,0.7);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 7px;
+    border-radius: 999px;
+    letter-spacing: 0.04em;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    pointer-events: none;
+  }
+  .node-video-pulse {
+    width: 6px; height: 6px; border-radius: 50%; background: #f43f5e;
+    animation: pulse 1.4s infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.8); } }
+
+  .node-sticky {
+    width: 100%;
+    height: 100%;
+    padding: 14px;
+    background: #fef3c7;
+    color: #451a03;
+    border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.18);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .node-sticky-text {
+    font-size: 13.5px;
+    line-height: 1.45;
+    font-weight: 500;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .node-sticky-foot {
+    font-size: 10px;
+    opacity: 0.65;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 8px;
+  }
+
+  /* Resize & Rotate handles */
+  .handle-resize {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    background: #fff;
+    border: 2px solid #6366f1;
+    cursor: nwse-resize;
+    z-index: 20;
+  }
+  .handle-rotate {
+    position: absolute;
+    top: -26px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid #6366f1;
+    cursor: grab;
+    z-index: 20;
+  }
+  .handle-rotate::after {
+    content: "";
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    width: 1.5px;
+    height: 12px;
+    background: #6366f1;
+    transform: translateX(-50%);
+  }
+
+  /* Marquee box */
+  .marquee-box {
+    position: absolute;
+    border: 1.5px solid #6366f1;
+    background: rgba(99,102,241,0.12);
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  /* Drop target highlight */
+  .drop-active::after {
+    content: "Drop image or link onto canvas (also saves to Library)";
+    position: absolute;
+    inset: 14px;
+    border: 2px dashed #6366f1;
+    border-radius: 16px;
+    background: rgba(99,102,241,0.12);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 200;
+    backdrop-filter: blur(2px);
+  }
+  .variant-B .drop-active::after { color: #241f1a; }
+
+  /* ================= VARIANT A: DARK GALLERY + SLIDE-OUT DRAWER ================= */
+  .variant-A {
+    width: 100%; height: 100%;
+    background: #0d0e11;
+    color: #f4f4f5;
+    position: relative;
+  }
+  .variant-A .canvas-viewport {
+    background-color: #0d0e11;
+    background-image: radial-gradient(rgba(255,255,255,0.11) 1px, transparent 1px);
+    background-size: 26px 26px;
+  }
+  .va-top-bar {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    pointer-events: none;
+    z-index: 50;
+  }
+  .va-pill {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(22, 24, 29, 0.88);
+    border: 1px solid rgba(255,255,255,0.1);
+    backdrop-filter: blur(14px);
+    padding: 6px 10px;
+    border-radius: 999px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+  }
+  .va-select {
+    background: transparent;
+    color: #fff;
+    border: none;
+    font-size: 13.5px;
+    font-weight: 600;
+    outline: none;
+    padding: 4px 6px;
+    cursor: pointer;
+  }
+  .va-select option { background: #181a20; color: #fff; }
+  .va-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #e4e4e7;
+    transition: background 0.14s, color 0.14s;
+  }
+  .va-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+  .va-btn.primary { background: #6366f1; color: #fff; }
+  .va-btn.primary:hover { background: #4f46e5; }
+
+  .va-left-tools {
+    position: fixed;
+    left: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    background: rgba(22, 24, 29, 0.9);
+    border: 1px solid rgba(255,255,255,0.1);
+    backdrop-filter: blur(14px);
+    padding: 6px;
+    border-radius: 16px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+    z-index: 50;
+  }
+  .va-tool-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    color: #a1a1aa;
+    position: relative;
+    transition: all 0.12s;
+  }
+  .va-tool-btn:hover { background: rgba(255,255,255,0.08); color: #fff; }
+  .va-tool-btn.active { background: #6366f1; color: #fff; }
+  .va-tool-sep { height: 1px; background: rgba(255,255,255,0.08); margin: 3px 4px; }
+
+  .va-zoom-pill {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 50;
+    transition: right 0.22s ease;
+  }
+  .va-zoom-pill.drawer-open { right: 376px; }
+
+  .va-context-bar {
+    position: fixed;
+    top: 70px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 60;
+    gap: 4px;
+    padding: 5px 8px;
+  }
+
+  .va-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 360px;
+    background: rgba(18, 20, 24, 0.96);
+    border-left: 1px solid rgba(255,255,255,0.1);
+    backdrop-filter: blur(18px);
+    display: flex;
+    flex-direction: column;
+    z-index: 55;
+    transform: translateX(100%);
+    transition: transform 0.22s ease, width 0.22s ease;
+    box-shadow: -16px 0 40px rgba(0,0,0,0.5);
+  }
+  .va-drawer.open { transform: translateX(0); }
+  .va-drawer.expanded { width: 100%; border-left: none; }
+  .va-drawer-head {
+    padding: 16px 16px 12px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .va-drawer-title-row { display: flex; align-items: center; justify-content: space-between; }
+  .va-search {
+    width: 100%;
+    padding: 8px 11px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.05);
+    color: #fff;
+    font-size: 13px;
+    outline: none;
+  }
+  .va-search:focus { border-color: #6366f1; }
+  .va-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  .va-tag {
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.07);
+    color: #d4d4d8;
+  }
+  .va-tag.active { background: #6366f1; color: #fff; }
+  .va-masonry {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px;
+    column-count: 2;
+    column-gap: 10px;
+  }
+  .va-drawer.expanded .va-masonry { column-count: 5; column-gap: 14px; padding: 20px 28px 80px; }
+
+  /* ================= VARIANT B: WARM TACTILE STUDIO — SPLIT-PANE ================= */
+  .variant-B {
+    width: 100%; height: 100%;
+    display: flex;
+    background: #f5f1ea;
+    color: #241f1a;
+  }
+  .vb-left {
+    width: 37%;
+    min-width: 310px;
+    max-width: 520px;
+    height: 100%;
+    background: #ebe4d8;
+    border-right: 1px solid #d5cab8;
+    display: flex;
+    flex-direction: column;
+  }
+  .vb-left-head {
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid #d5cab8;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .vb-brand {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .vb-brand h1 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #241f1a;
+  }
+  .vb-capture-strip {
+    display: flex;
+    gap: 6px;
+  }
+  .vb-input {
+    flex: 1;
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid #cbbda7;
+    background: #faf7f2;
+    color: #241f1a;
+    font-size: 12.5px;
+    outline: none;
+  }
+  .vb-input:focus { border-color: #b45309; }
+  .vb-btn {
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid #cbbda7;
+    background: #faf7f2;
+    color: #241f1a;
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.12s;
+  }
+  .vb-btn:hover { background: #fff; border-color: #9a8b74; }
+  .vb-btn.active { background: #241f1a; color: #faf7f2; border-color: #241f1a; }
+  .vb-btn.accent { background: #b45309; color: #fff; border-color: #b45309; }
+  .vb-btn.accent:hover { background: #92400e; }
+
+  .vb-tags { display: flex; gap: 5px; flex-wrap: wrap; }
+  .vb-tag {
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: #dfd6c7;
+    color: #4a3f35;
+    font-weight: 500;
+  }
+  .vb-tag.active { background: #241f1a; color: #faf7f2; }
+
+  .vb-masonry {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 16px 80px;
+    column-count: 2;
+    column-gap: 12px;
+  }
+
+  .vb-right {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .vb-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 14px 0;
+    background: #e5ddd0;
+    border-bottom: 1px solid #d5cab8;
+  }
+  .vb-tab {
+    padding: 8px 14px;
+    border-radius: 8px 8px 0 0;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #6b5e50;
+    border: 1px solid transparent;
+    border-bottom: none;
+    position: relative;
+    top: 1px;
+  }
+  .vb-tab:hover { color: #241f1a; background: rgba(255,255,255,0.4); }
+  .vb-tab.active {
+    background: #f5f1ea;
+    color: #241f1a;
+    border-color: #d5cab8;
+  }
+  .vb-ribbon {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    background: #f5f1ea;
+    border-bottom: 1px solid #dfd6c7;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .vb-ribbon-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .vb-canvas-wrap {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+  }
+  .variant-B .canvas-viewport {
+    background-color: #f8f5ef;
+    background-image: linear-gradient(to right, rgba(36,31,26,0.045) 1px, transparent 1px),
+                      linear-gradient(to bottom, rgba(36,31,26,0.045) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+  .vb-inspector-float {
+    position: absolute;
+    right: 16px;
+    bottom: 66px;
+    width: 268px;
+    background: #faf7f2;
+    border: 1px solid #cbbda7;
+    border-radius: 12px;
+    padding: 12px;
+    box-shadow: 0 10px 28px rgba(36,31,26,0.14);
+    z-index: 40;
+    font-size: 12px;
+  }
+
+  /* ================= VARIANT C: WORKSTATION — SIDEBAR + FILMSTRIP + INSPECTOR ================= */
+  .variant-C {
+    width: 100%; height: 100%;
+    display: flex;
+    background: #14161b;
+    color: #e4e6eb;
+  }
+  .vc-sidebar {
+    width: 224px;
+    background: #191c22;
+    border-right: 1px solid #282c36;
+    display: flex;
+    flex-direction: column;
+    padding: 12px 10px;
+    gap: 14px;
+    overflow-y: auto;
+  }
+  .vc-nav-section-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #7c8496;
+    padding: 0 8px 4px;
+  }
+  .vc-nav-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 9px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #c3c8d4;
+    text-align: left;
+  }
+  .vc-nav-item:hover { background: rgba(255,255,255,0.05); color: #fff; }
+  .vc-nav-item.active { background: #2b3245; color: #fff; font-weight: 600; }
+  .vc-count {
+    font-size: 11px;
+    color: #7c8496;
+    background: rgba(255,255,255,0.05);
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+
+  .vc-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .vc-topbar {
+    height: 46px;
+    background: #191c22;
+    border-bottom: 1px solid #282c36;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 10px;
+  }
+  .vc-btn {
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #c3c8d4;
+    border: 1px solid #2d323e;
+    background: #20242c;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .vc-btn:hover { background: #292e39; color: #fff; }
+  .vc-btn.active { background: #6366f1; border-color: #6366f1; color: #fff; }
+
+  .vc-stage {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .variant-C .canvas-viewport {
+    background-color: #13151a;
+    background-image: radial-gradient(rgba(148,163,184,0.14) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .vc-filmstrip {
+    height: 152px;
+    background: #191c22;
+    border-top: 1px solid #282c36;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 12px 54px;
+  }
+  .vc-filmstrip.collapsed { height: 34px; padding-bottom: 6px; }
+  .vc-filmstrip-row {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding-top: 6px;
+    align-items: center;
+  }
+  .vc-film-card {
+    flex: 0 0 112px;
+    height: 76px;
+    border-radius: 6px;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid #2d323e;
+    cursor: grab;
+    background: #222630;
+  }
+  .vc-film-card img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+
+  .vc-library-full {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 22px 80px;
+    column-count: 4;
+    column-gap: 14px;
+  }
+
+  .vc-inspector {
+    width: 264px;
+    background: #191c22;
+    border-left: 1px solid #282c36;
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    gap: 14px;
+    overflow-y: auto;
+    font-size: 12px;
+  }
+  .vc-prop-group {
+    border: 1px solid #282c36;
+    border-radius: 8px;
+    padding: 10px;
+    background: #14161b;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .vc-prop-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: #7c8496; font-weight: 700; }
+
+  /* ================= MASONRY LIBRARY CARDS (shared base, themed) ================= */
+  .lib-card {
+    break-inside: avoid;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    overflow: hidden;
+    position: relative;
+    cursor: grab;
+    transition: transform 0.12s, box-shadow 0.12s;
+  }
+  .lib-card:hover { transform: translateY(-2px); }
+  .variant-A .lib-card, .variant-C .lib-card {
+    background: #20232b;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .variant-B .lib-card {
+    background: #fffdf9;
+    border: 1px solid #d5cab8;
+    box-shadow: 0 2px 8px rgba(36,31,26,0.06);
+  }
+  .lib-card img { width: 100%; display: block; pointer-events: none; }
+  .lib-card-body { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .lib-card-title { font-size: 12px; font-weight: 600; line-height: 1.3; }
+  .lib-card-sub { font-size: 10.5px; opacity: 0.65; }
+  .lib-card-tags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+  .lib-card-tag { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(128,128,128,0.18); }
+  .lib-card-add {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(15,16,18,0.82);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0;
+    transition: opacity 0.12s;
+    backdrop-filter: blur(6px);
+  }
+  .lib-card:hover .lib-card-add { opacity: 1; }
+  .lib-card-boards-dot {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(99,102,241,0.88);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  /* ================= PROTOTYPE FLOATING SWITCHER + STATE PILL ================= */
+  .proto-switcher {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #111113;
+    color: #fafafa;
+    border: 1.5px solid #f59e0b;
+    padding: 5px 8px;
+    border-radius: 999px;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.55);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .proto-switcher-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255,255,255,0.1);
+    color: #fff;
+    font-size: 14px;
+  }
+  .proto-switcher-btn:hover { background: #f59e0b; color: #111; }
+  .proto-switcher-label { padding: 0 8px; white-space: nowrap; }
+  .proto-badge {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    background: #f59e0b;
+    color: #111;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-weight: 800;
+  }
+  .proto-state-toggle {
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.08);
+    color: #d4d4d8;
+    margin-left: 2px;
+  }
+  .proto-state-toggle:hover { background: rgba(255,255,255,0.16); color: #fff; }
+
+  .proto-state-drawer {
+    position: fixed;
+    bottom: 62px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(680px, 92vw);
+    max-height: 220px;
+    overflow: auto;
+    background: rgba(15, 16, 20, 0.96);
+    color: #e4e4e7;
+    border: 1px solid #f59e0b;
+    border-radius: 12px;
+    padding: 12px 14px;
+    z-index: 9998;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.45;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+  }
+
+  /* Quick capture modal */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.55);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 500;
+  }
+  .modal-card {
+    width: min(440px, 92vw);
+    background: #1c1e24;
+    color: #f4f4f5;
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 14px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+  }
+  .modal-card input, .modal-card textarea {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(255,255,255,0.06);
+    color: #fff;
+    font-size: 13px;
+    outline: none;
+  }
+  .toast {
+    position: fixed;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #18181b;
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.16);
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 500;
+    z-index: 10000;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+// ============================================================================
+// 1. RICH OFFLINE ARTWORK GENERATOR (so every moodboard item looks vivid & real)
+// ============================================================================
+function svgData(svg) {
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.trim());
+}
+
+const ART = {
+  tokyoLight: svgData(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500">
+      <defs>
+        <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#e8dccb"/>
+          <stop offset="100%" stop-color="#c9b49a"/>
+        </linearGradient>
+        <linearGradient id="sun" x1="0" y1="0" x2="0.8" y2="1">
+          <stop offset="0%" stop-color="#fff8eb" stop-opacity="0.95"/>
+          <stop offset="100%" stop-color="#f3d5a5" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <rect width="400" height="500" fill="url(#g1)"/>
+      <polygon points="0,40 280,180 280,460 0,320" fill="url(#sun)"/>
+      <rect x="230" y="90" width="120" height="290" rx="4" fill="#3d332a" opacity="0.14"/>
+      <rect x="242" y="102" width="44" height="80" fill="#fffaf0" opacity="0.85"/>
+      <rect x="294" y="102" width="44" height="80" fill="#fffaf0" opacity="0.7"/>
+      <rect x="242" y="190" width="44" height="80" fill="#fffaf0" opacity="0.75"/>
+      <rect x="294" y="190" width="44" height="80" fill="#fffaf0" opacity="0.6"/>
+      <ellipse cx="145" cy="400" rx="95" ry="26" fill="#6b5642" opacity="0.22"/>
+      <rect x="95" y="310" width="100" height="86" rx="18" fill="#8f6d4c"/>
+      <circle cx="145" cy="272" r="24" fill="#d97742"/>
+      <path d="M145 272 Q175 215 215 225" stroke="#4d6b4a" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <ellipse cx="215" cy="225" rx="18" ry="8" transform="rotate(-18 215 225)" fill="#5d7d59"/>
+      <ellipse cx="185" cy="238" rx="14" ry="7" transform="rotate(-35 185 238)" fill="#4d6b4a"/>
+    </svg>
+  `),
+  ceramicVase: svgData(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 320">
+      <rect width="400" height="320" fill="#231f1d"/>
+      <circle cx="200" cy="140" r="120" fill="#d97742" opacity="0.14"/>
+      <rect x="0" y="240" width="400" height="80" fill="#342d29"/>
+      <path d="M165 95 C140 140 120 190 145 242 L255 242 C280 190 260 140 235 95 Z" fill="#c86b43"/>
+      <ellipse cx="200" cy="95" rx="35" ry="9" fill="#9a4b29"/>
+      <path d="M148 180 Q200 195 252 180" stroke="#e8a27c" stroke-width="4" fill="none" opacity="0.6"/>
+      <circle cx="285" cy="222" r="24" fill="#e5d6c3"/>
+    </svg>
+  `),
+  mossBrutalist: svgData(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 340">
+      <rect width="420" height="340" fill="#1e2421"/>
+      <rect x="36" y="36" width="160" height="268" fill="#7c827e"/>
+      <rect x="196" y="80" width="188" height="224" fill="#5e6460"/>
+      <rect x="64" y="64" width="46" height="90" fill="#141816"/>
+      <rect x="124" y="64" width="46" height="90" fill="#141816"/>
+      <path d="M36 220 Q120 195 196 235 Q280 270 384 210 L384 304 L36 304 Z" fill="#4f7c46"/>
+      <path d="M90 245 Q175 215 260 250 Q330 275 384 240 L384 304 L90 304 Z" fill="#3b6134"/>
+      <circle cx="310" cy="128" r="26" fill="#d9f99d" opacity="0.88"/>
+    </svg>
+  `),
+  neonRain: svgData(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 480">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#0b1020"/>
+          <stop offset="65%" stop-color="#1d1838"/>
+          <stop offset="100%" stop-color="#090b12"/>
+        </linearGradient>
+      </defs>
+      <rect width="400" height="480" fill="url(#sky)"/>
+      <rect x="30" y="70" width="90" height="270" fill="#14182b"/>
+      <rect x="270" y="40" width="100" height="300" fill="#131729"/>
+      <rect x="46" y="110" width="54" height="120" rx="6" fill="#f43f5e" opacity="0.85"/>
+      <rect x="288" y="95" width="60" height="90" rx="6" fill="#22d3ee" opacity="0.85"/>
+      <rect x="155" y="180" width="88" height="36" rx="4" fill="#f59e0b" opacity="0.9"/>
+      <ellipse cx="74" cy="400" rx="64" ry="18" fill="#f43f5e" opacity="0.35"/>
+      <ellipse cx="315" cy="415" rx="72" ry="20" fill="#22d3ee" opacity="0.3"/>
+      <line x1="80" y1="20" x2="65" y2="90" stroke="#94a3b8" stroke-width="1.5" opacity="0.4"/>
+      <line x1="210" y1="40" x2="195" y2="110" stroke="#94a3b8" stroke-width="1.5" opacity="0.4"/>
+      <line x1="330" y1="10" x2="315" y2="85" stroke="#94a3b8" stroke-width="1.5" opacity="0.4"/>
+    </svg>
+  `),
+  zineType: svgData(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 520">
+      <rect width="400" height="520" fill="#f2efe9"/>
+      <rect x="22" y="22" width="356" height="476" fill="none" stroke="#18181b" stroke-width="3"/>
+      <circle cx="200" cy="240" r="115" fill="#10b981"/>
+      <circle cx="245" cy="285" r="78" fill="#18181b" opacity="0.92"/>
+      <text x="42" y="96" font-family="Georgia,serif" font-size="48" font-weight="700" fill="#18181b">FLORA</text>
+      <text x="42" y="138" font-family="monospace" font-size="18" letter-spacing="4" fill="#18181b">ISSUE 04 / TOKYO</text>
+      <text x="42" y="468" font-family="monospace" font-size="14" fill="#18181b">BOTANICAL ARCHIVE • 2026</text>
+    </svg>
+  `),
+  autumnCoat: svgData(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 480">
+      <rect width="380" height="480" fill="#dfd5c9"/>
+      <circle cx="190" cy="112" r="34" fill="#2c2520"/>
+      <path d="M126 158 L254 158 L280 415 L100 415 Z" fill="#6b442a"/>
+      <path d="M156 158 L190 228 L224 158" fill="#efe7dc"/>
+      <rect x="184" y="228" width="12" height="187" fill="#4f311d"/>
+      <circle cx="172" cy="260" r="5" fill="#2c2520"/>
+      <circle cx="172" cy="296" r="5" fill="#2c2520"/>
+      <rect x="135" y="415" width="38" height="42" fill="#2c2520"/>
+      <rect x="207" y="415" width="38" height="42" fill="#2c2520"/>
+    </svg>
+  `),
+  webThumb: svgData(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 220">
+      <rect width="420" height="220" fill="#181b24"/>
+      <rect x="24" y="24" width="160" height="172" rx="8" fill="#312e81"/>
+      <rect x="200" y="24" width="196" height="80" rx="8" fill="#1e293b"/>
+      <rect x="200" y="116" width="92" height="80" rx="8" fill="#0f766e"/>
+      <rect x="304" y="116" width="92" height="80" rx="8" fill="#b45309"/>
+      <circle cx="104" cy="110" r="34" fill="#818cf8" opacity="0.8"/>
+    </svg>
+  `),
+  motionClip: svgData(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+      <defs>
+        <linearGradient id="m1" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#312e81"/>
+          <stop offset="50%" stop-color="#7c3aed"/>
+          <stop offset="100%" stop-color="#db2777"/>
+        </linearGradient>
+      </defs>
+      <rect width="400" height="260" fill="url(#m1)"/>
+      <circle cx="200" cy="130" r="54" fill="rgba(255,255,255,0.18)"/>
+      <polygon points="188,104 228,130 188,156" fill="#ffffff"/>
+      <rect x="24" y="226" width="352" height="6" rx="3" fill="rgba(255,255,255,0.25)"/>
+      <rect x="24" y="226" width="142" height="6" rx="3" fill="#ffffff"/>
+    </svg>
+  `)
+};
+
+// ============================================================================
+// 2. IN-MEMORY PROTOTYPE STATE (shared across all 3 variants!)
+// ============================================================================
+const VARIANTS = [
+  { key: "A", name: "Digital Junk Journal + Library Drawer" },
+  { key: "B", name: "Warm Studio — Split-Pane" },
+  { key: "C", name: "Workstation — Sidebar + Filmstrip + Inspector" },
+];
+
+const DARK_INK = "#231f1d";
+const LIGHT_INK = "#f4efe6";
+const INK_COLORS = [DARK_INK, LIGHT_INK, "#c85a3a", "#b4832c", "#4b7f66", "#5b5fc7", "#c44b82", "#8b5cf6"];
+const PAPER_COLORS = ["transparent", "#fef3c7", "#f5efe6", "#e6efe8", "#fce7f3", "#1e2028"];
+const FONTS = [
+  { id: "hand", label: "Caveat (Handwritten)" },
+  { id: "script", label: "Reenie Beanie (Pencil)" },
+  { id: "marker", label: "Permanent Marker" },
+  { id: "serif", label: "Playfair (Editorial Serif)" },
+  { id: "italic", label: "Cormorant (Romantic Italic)" },
+  { id: "display", label: "Fraunces (Vintage Display)" },
+  { id: "mono", label: "Space Mono (Typewriter)" },
+  { id: "sans", label: "Inter (Clean Sans)" },
+];
+const SECTION_BORDERS = [
+  { id: "sketch", label: "Hand-Drawn" },
+  { id: "dashed", label: "Dashed" },
+  { id: "dotted", label: "Dotted" },
+  { id: "solid", label: "Solid" },
+  { id: "double", label: "Double Frame" },
+  { id: "corners", label: "Photo Corners" },
+  { id: "none", label: "Borderless" },
+];
+const SECTION_LABEL_STYLES = [
+  { id: "tape", label: "Masking Tape" },
+  { id: "pill", label: "Soft Pill" },
+  { id: "tab", label: "Folder Tab" },
+  { id: "underline", label: "Underlined" },
+  { id: "plain", label: "Plain Text" },
+];
+const ARROW_STYLES = [
+  { id: "curved", label: "Curved Sketch" },
+  { id: "swoosh", label: "High Arc" },
+  { id: "straight", label: "Straight Sketch" },
+  { id: "double", label: "Two-Way Arrow" },
+  { id: "dashed", label: "Dashed Trail" },
+  { id: "loop", label: "Curly Loop" },
+];
+const DECOR_CATALOG = {
+  doodles: [
+    { kind: "sparkle", label: "4-Point Sparkle", size: [68, 68] },
+    { kind: "starCluster", label: "Star Trio", size: [92, 64] },
+    { kind: "heart", label: "Doodle Heart", size: [64, 64] },
+    { kind: "circle", label: "Hand Circle", size: [160, 110] },
+    { kind: "flower", label: "Daisy Doodle", size: [74, 74] },
+    { kind: "leafSprig", label: "Leaf Sprig", size: [86, 108] },
+    { kind: "burst", label: "Emphasis Rays", size: [74, 62] },
+    { kind: "spiral", label: "Loose Spiral", size: [72, 72] },
+  ],
+  lines: [
+    { kind: "swirl", label: "Wavy Underline", size: [144, 42] },
+    { kind: "zigzag", label: "Zigzag Line", size: [148, 34] },
+    { kind: "scallop", label: "Scallop Trim", size: [152, 32] },
+    { kind: "bracket", label: "Curly Brace", size: [46, 128] },
+    { kind: "dottedLine", label: "Dotted Divider", size: [154, 24] },
+    { kind: "sketchRule", label: "Sketchy Rule", size: [160, 26] },
+  ],
+};
+
+const state = {
+  variant: getVariantFromUrl(),
+  activeBoardId: "b1",
+  // Variant-specific view state
+  vaDrawerOpen: false,
+  vaDrawerExpanded: false,
+  vaBgMenuOpen: false,
+  vaDecorMenuOpen: false,
+  vaDecorTab: "doodles", // doodles | lines
+  vcMode: "board", // "library" | "inbox" | "board"
+  vcFilmstripOpen: true,
+  // Shared library filters
+  search: "",
+  activeTag: "all",
+  // Active whiteboard tool: select | pan | section | note | arrow | pen
+  tool: "select",
+  inkColor: DARK_INK,
+  brushStyle: "pen", // pen | marker | highlighter
+  arrowStyle: "curved", // curved | swoosh | straight | double | dashed | loop
+  // Selection
+  selectedIds: ["p1"], // placement/section/note/decor/arrow IDs on active board
+  // Camera per board
+  cameras: {
+    b1: { x: 40, y: 30, zoom: 0.92 },
+    b2: { x: 60, y: 40, zoom: 0.95 },
+    b3: { x: 60, y: 40, zoom: 1.0 },
+  },
+  // UI helpers
+  showStateDrawer: false,
+  captureModalOpen: false,
+  lastAction: "Loaded Digital Junk Journal prototype (Light paper default)",
+  toast: "",
+
+  // Central Library (items saved once, reused across boards)
+  library: [
+    { id: "i1", type: "image", title: "Warm Morning Shoji Light", src: ART.tokyoLight, aspect: 0.8, tags: ["interior", "warm", "light"], sourceUrl: "local://assets/shoji-light.jpg" },
+    { id: "i2", type: "image", title: "Terracotta Vessel Study", src: ART.ceramicVase, aspect: 1.25, tags: ["interior", "ceramics", "warm"], sourceUrl: "local://assets/terracotta.jpg" },
+    { id: "i3", type: "image", title: "Brutalist Concrete & Moss", src: ART.mossBrutalist, aspect: 1.23, tags: ["architecture", "botanical", "zine"], sourceUrl: "local://assets/moss-concrete.jpg" },
+    { id: "i4", type: "image", title: "Shinjuku Neon Rain", src: ART.neonRain, aspect: 0.83, tags: ["night", "zine", "color"], sourceUrl: "local://assets/neon-rain.jpg" },
+    { id: "i5", type: "image", title: "Flora Issue 04 Cover", src: ART.zineType, aspect: 0.77, tags: ["typography", "zine", "botanical"], sourceUrl: "local://assets/flora-cover.jpg" },
+    { id: "i6", type: "image", title: "Espresso Wool Overcoat", src: ART.autumnCoat, aspect: 0.79, tags: ["wardrobe", "warm"], sourceUrl: "local://assets/wool-coat.jpg" },
+    { id: "i7", type: "bookmark", title: "Are.na — Tactile Interfaces", src: ART.webThumb, aspect: 1.6, tags: ["interior", "typography"], sourceUrl: "https://are.na/tactile-interfaces" },
+    { id: "i8", type: "video", title: "Kinetic Light Loop (0:08)", src: ART.motionClip, aspect: 1.53, tags: ["light", "zine", "night"], sourceUrl: "local://assets/kinetic-loop.mp4" },
+  ],
+
+  boards: [
+    {
+      id: "b1",
+      name: "Tokyo Apartment Journal",
+      bg: { mode: "color", color: "#f6f1e7", imageSrc: "", fit: "cover", dim: 0.45, pattern: "dot" },
+      sections: [
+        { id: "s1", label: "morning light & textures", x: 56, y: 112, w: 600, h: 430, borderStyle: "sketch", borderColor: DARK_INK, labelStyle: "tape", labelFont: "hand", labelSize: 16, labelColor: DARK_INK },
+      ],
+      placements: [
+        { id: "p1", itemId: "i1", x: 86, y: 138, w: 232, h: 318, rotation: -2.2, z: 3, cropped: false, frame: "polaroid", boardNote: "afternoon sun on raw plaster", captionFont: "script", captionSize: 16 },
+        { id: "p2", itemId: "i2", x: 360, y: 150, w: 252, h: 202, rotation: 1.8, z: 4, cropped: false, frame: "taped", boardNote: "" },
+        { id: "p3", itemId: "i7", x: 362, y: 375, w: 252, h: 162, rotation: -0.6, z: 5, cropped: false, frame: "none", boardNote: "" },
+        { id: "p4", itemId: "i3", x: 695, y: 136, w: 262, h: 214, rotation: 1.4, z: 2, cropped: false, frame: "torn", boardNote: "balcony moss + stone" },
+      ],
+      notes: [
+        { id: "n0", x: 62, y: 26, w: 480, h: 74, text: "Tokyo Apartment — Warm Brutalism & Soft Light", z: 8, font: "italic", textColor: DARK_INK, bgColor: "transparent", fontSize: 22, rotation: -0.8 },
+        { id: "n1", x: 705, y: 382, w: 245, h: 138, text: "Keep the room grounded in raw cedar, linen, smoked glass + one warm terracotta focal piece.", z: 6, font: "hand", textColor: "#3b2618", bgColor: "#fef3c7", fontSize: 15, rotation: -1.6 },
+        { id: "n1b", x: 98, y: 468, w: 245, h: 60, text: "← check tatami weave samples!", z: 7, font: "script", textColor: DARK_INK, bgColor: "transparent", fontSize: 18, rotation: 1.5 },
+      ],
+      decors: [
+        { id: "d1", kind: "sparkle", x: 536, y: 20, w: 54, h: 54, rotation: 8, color: DARK_INK, z: 9 },
+        { id: "d3", kind: "leafSprig", x: 942, y: 342, w: 64, h: 86, rotation: 14, color: DARK_INK, z: 9 },
+      ],
+      arrows: [
+        { id: "a1", x1: 320, y1: 252, x2: 356, y2: 238, color: DARK_INK, brush: "pen", style: "curved", flip: 1 },
+        { id: "a2", x1: 616, y1: 236, x2: 688, y2: 222, color: DARK_INK, brush: "pen", style: "dashed", flip: -1 },
+      ],
+      strokes: [
+        { id: "k1", color: DARK_INK, brush: "pen", points: [[64, 88], [160, 82], [275, 86], [390, 80], [492, 84]] },
+      ],
+    },
+    {
+      id: "b2",
+      name: "Cyber-Botanical Zine",
+      bg: { mode: "color", color: "#111815", imageSrc: "", fit: "cover", dim: 0.5, pattern: "graph" },
+      sections: [
+        { id: "s2", label: "Cover & Typography", x: 60, y: 70, w: 540, h: 400, borderStyle: "dashed", borderColor: LIGHT_INK, labelStyle: "pill", labelFont: "mono", labelSize: 12, labelColor: LIGHT_INK },
+      ],
+      placements: [
+        { id: "p5", itemId: "i5", x: 90, y: 100, w: 225, h: 292, rotation: -2, z: 2, cropped: false, frame: "taped", boardNote: "Front cover rhythm" },
+        { id: "p6", itemId: "i3", x: 350, y: 120, w: 220, h: 180, rotation: 2, z: 1, cropped: false, frame: "torn", boardNote: "Spread 02 photo" },
+        { id: "p7", itemId: "i4", x: 640, y: 95, w: 220, h: 264, rotation: 0, z: 3, cropped: false, frame: "none", boardNote: "Back cover neon bleed" },
+        { id: "p8", itemId: "i8", x: 350, y: 325, w: 235, h: 155, rotation: 0, z: 4, cropped: false, frame: "none", boardNote: "QR-linked teaser loop" },
+      ],
+      notes: [
+        { id: "n2", x: 645, y: 385, w: 225, h: 118, text: "Print on uncoated 120gsm stock + spot fluo green ink.", z: 5, font: "mono", textColor: "#14261c", bgColor: "#e6efe8", fontSize: 10, rotation: 1 },
+      ],
+      decors: [
+        { id: "d4", kind: "circle", x: 625, y: 80, w: 250, h: 290, rotation: 0, color: LIGHT_INK, z: 6 },
+      ],
+      arrows: [
+        { id: "a3", x1: 318, y1: 215, x2: 348, y2: 205, color: LIGHT_INK, brush: "pen", style: "curved", flip: 1 },
+      ],
+      strokes: [],
+    },
+    {
+      id: "b3",
+      name: "Autumn Wardrobe",
+      bg: { mode: "color", color: "#f4ede2", imageSrc: "", fit: "cover", dim: 0.45, pattern: "lined" },
+      sections: [],
+      placements: [
+        { id: "p9", itemId: "i6", x: 110, y: 95, w: 240, h: 310, rotation: -1.5, z: 1, cropped: false, frame: "polaroid", boardNote: "hero silhouette", captionFont: "hand", captionSize: 15 },
+        { id: "p10", itemId: "i1", x: 390, y: 125, w: 210, h: 260, rotation: 2.2, z: 2, cropped: false, frame: "taped", boardNote: "" },
+      ],
+      notes: [
+        { id: "n3", x: 396, y: 408, w: 240, h: 72, text: "espresso wool + warm oat + brushed brass", z: 3, font: "hand", textColor: DARK_INK, bgColor: "transparent", fontSize: 17, rotation: -1 },
+      ],
+      decors: [
+        { id: "d5", kind: "heart", x: 625, y: 115, w: 54, h: 54, rotation: 10, color: DARK_INK, z: 4 },
+      ],
+      arrows: [],
+      strokes: [],
+    },
+  ],
+};
+
+function getVariantFromUrl() {
+  const p = new URLSearchParams(window.location.search).get("variant");
+  if (p && ["A", "B", "C"].includes(p.toUpperCase())) return p.toUpperCase();
+  return "A";
+}
+
+function setVariant(nextKey) {
+  state.variant = nextKey;
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set("variant", nextKey);
+    window.history.replaceState({}, "", url.toString());
+  } catch (_) {}
+  state.lastAction = `Switched to Variant ${nextKey} (${VARIANTS.find(v => v.key === nextKey).name})`;
+  render();
+}
+
+function activeBoard() {
+  return state.boards.find(b => b.id === state.activeBoardId) || state.boards[0];
+}
+
+function activeCam() {
+  return state.cameras[state.activeBoardId];
+}
+
+function findLibraryItem(id) {
+  return state.library.find(i => i.id === id);
+}
+
+function boardsUsingItem(itemId) {
+  return state.boards.filter(b => b.placements.some(p => p.itemId === itemId));
+}
+
+function allTags() {
+  const set = new Set();
+  state.library.forEach(i => i.tags.forEach(t => set.add(t)));
+  return ["all", ...Array.from(set).sort()];
+}
+
+function filteredLibrary() {
+  const q = state.search.trim().toLowerCase();
+  return state.library.filter(item => {
+    const matchTag = state.activeTag === "all" || item.tags.includes(state.activeTag);
+    const matchQ = !q || item.title.toLowerCase().includes(q) || item.tags.some(t => t.toLowerCase().includes(q));
+    return matchTag && matchQ;
+  });
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  state.toast = msg;
+  render();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { state.toast = ""; render(); }, 2200);
+}
+
+function uid(prefix) {
+  return prefix + Math.random().toString(36).slice(2, 8);
+}
+
+// ============================================================================
+// 3. MUTATIONS (in-memory prototype actions)
+// ============================================================================
+function addItemToBoard(itemId, worldX, worldY) {
+  const board = activeBoard();
+  const item = findLibraryItem(itemId);
+  if (!item) return;
+  const maxZ = Math.max(1, ...board.placements.map(p => p.z), ...board.notes.map(n => n.z), ...(board.decors || []).map(d => d.z));
+  const w = 230;
+  const h = Math.round(w / (item.aspect || 1));
+  const cam = activeCam();
+  const x = worldX != null ? worldX - w / 2 : Math.round((-cam.x + 280) / cam.zoom + (Math.random() * 60 - 30));
+  const y = worldY != null ? worldY - h / 2 : Math.round((-cam.y + 180) / cam.zoom + (Math.random() * 60 - 30));
+  const p = { id: uid("p"), itemId, x, y, w, h, rotation: +(Math.random() * 4 - 2).toFixed(1), z: maxZ + 1, cropped: false, frame: "none", boardNote: "" };
+  board.placements.push(p);
+  state.selectedIds = [p.id];
+  state.lastAction = `Placed "${item.title}" onto "${board.name}" (shared library item)`;
+  showToast(`Added "${item.title}" to ${board.name}`);
+  render();
+}
+
+function isColorDark(hex) {
+  const h = String(hex || "").replace("#", "");
+  if (h.length !== 6) return false;
+  const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 < 145;
+}
+
+function isBoardDark(board) {
+  const bg = board?.bg;
+  if (!bg) return false;
+  if (bg.mode === "image" && bg.imageSrc) return true;
+  return isColorDark(bg.color);
+}
+
+function adaptBoardInkForBg(board, wasDark) {
+  const nowDark = isBoardDark(board);
+  if (wasDark === nowDark) return;
+  const fromInk = wasDark ? LIGHT_INK : DARK_INK;
+  const toInk = nowDark ? LIGHT_INK : DARK_INK;
+  const swap = (col) => (col && col.toLowerCase() === fromInk.toLowerCase() ? toInk : col);
+
+  (board.decors || []).forEach(d => { d.color = swap(d.color || fromInk); });
+  (board.arrows || []).forEach(a => { a.color = swap(a.color || fromInk); });
+  (board.strokes || []).forEach(k => { k.color = swap(k.color || fromInk); });
+  (board.sections || []).forEach(s => {
+    s.borderColor = swap(s.borderColor || fromInk);
+    s.labelColor = swap(s.labelColor || fromInk);
+  });
+  (board.notes || []).forEach(n => {
+    if (n.bgColor === "transparent") n.textColor = swap(n.textColor || fromInk);
+  });
+  if (state.inkColor.toLowerCase() === fromInk.toLowerCase()) {
+    state.inkColor = toInk;
+  }
+}
+
+function syncDefaultInkToBoard(board) {
+  const nowDark = isBoardDark(board);
+  if (state.inkColor.toLowerCase() === DARK_INK.toLowerCase() || state.inkColor.toLowerCase() === LIGHT_INK.toLowerCase()) {
+    state.inkColor = nowDark ? LIGHT_INK : DARK_INK;
+  }
+}
+
+function addDecorToBoard(kind, worldX, worldY) {
+  const board = activeBoard();
+  board.decors = board.decors || [];
+  const maxZ = Math.max(1, ...board.placements.map(p => p.z), ...board.notes.map(n => n.z), ...board.decors.map(d => d.z));
+  const cam = activeCam();
+  const allDecorItems = [...DECOR_CATALOG.doodles, ...DECOR_CATALOG.lines];
+  const spec = allDecorItems.find(x => x.kind === kind);
+  const [w, h] = spec ? spec.size : [80, 80];
+  const x = worldX != null ? Math.round(worldX - w / 2) : Math.round((-cam.x + 340) / cam.zoom + (Math.random() * 50 - 25));
+  const y = worldY != null ? Math.round(worldY - h / 2) : Math.round((-cam.y + 220) / cam.zoom + (Math.random() * 50 - 25));
+  const d = {
+    id: uid("d"),
+    kind,
+    x,
+    y,
+    w,
+    h,
+    rotation: Math.round(Math.random() * 8 - 4),
+    color: state.inkColor,
+    z: maxZ + 1,
+  };
+  board.decors.push(d);
+  state.selectedIds = [d.id];
+  state.vaDecorMenuOpen = false;
+  state.tool = "select";
+  state.lastAction = `Placed "${spec ? spec.label : kind}" on "${board.name}"`;
+  render();
+}
+
+function cycleFrame() {
+  const sel = getSelectedEntity();
+  if (!sel || sel.kind !== "placement") return;
+  const order = ["none", "polaroid", "taped", "torn"];
+  const next = order[(order.indexOf(sel.entity.frame || "none") + 1) % order.length];
+  sel.entity.frame = next;
+  state.lastAction = `Set frame style to "${next}"`;
+  render();
+}
+
+function captureNewItem({ type, title, src, sourceUrl, tags }, alsoPlaceAt = null) {
+  const newItem = {
+    id: uid("i"),
+    type: type || "image",
+    title: title || "Untitled Capture",
+    src: src || ART.webThumb,
+    aspect: 1.25,
+    tags: tags && tags.length ? tags : ["captured"],
+    sourceUrl: sourceUrl || "local://assets/capture.png",
+  };
+  state.library.unshift(newItem);
+  state.lastAction = `Saved "${newItem.title}" to central Library`;
+  if (alsoPlaceAt) {
+    addItemToBoard(newItem.id, alsoPlaceAt.x, alsoPlaceAt.y);
+  } else {
+    showToast(`Saved "${newItem.title}" to Library`);
+    render();
+  }
+}
+
+function deleteSelectedFromBoard() {
+  const board = activeBoard();
+  if (!state.selectedIds.length) return;
+  const count = state.selectedIds.length;
+  board.placements = board.placements.filter(p => !state.selectedIds.includes(p.id));
+  board.notes = board.notes.filter(n => !state.selectedIds.includes(n.id));
+  board.sections = board.sections.filter(s => !state.selectedIds.includes(s.id));
+  board.decors = (board.decors || []).filter(d => !state.selectedIds.includes(d.id));
+  board.arrows = (board.arrows || []).filter(a => !state.selectedIds.includes(a.id));
+  state.selectedIds = [];
+  state.lastAction = `Removed ${count} element(s) from "${board.name}" (Library items kept)`;
+  showToast("Removed from board (kept in Library)");
+  render();
+}
+
+function getSelectedEntity() {
+  if (state.selectedIds.length !== 1) return null;
+  const id = state.selectedIds[0];
+  const board = activeBoard();
+  const p = board.placements.find(x => x.id === id);
+  if (p) return { kind: "placement", entity: p, item: findLibraryItem(p.itemId) };
+  const n = board.notes.find(x => x.id === id);
+  if (n) return { kind: "note", entity: n };
+  const d = (board.decors || []).find(x => x.id === id);
+  if (d) return { kind: "decor", entity: d };
+  const a = (board.arrows || []).find(x => x.id === id);
+  if (a) return { kind: "arrow", entity: a };
+  const s = board.sections.find(x => x.id === id);
+  if (s) return { kind: "section", entity: s };
+  return null;
+}
+
+function bringForward(delta) {
+  const sel = getSelectedEntity();
+  if (!sel || (sel.kind !== "placement" && sel.kind !== "note" && sel.kind !== "decor")) return;
+  sel.entity.z = Math.max(1, (sel.entity.z || 1) + delta);
+  state.lastAction = `Adjusted layer order (z=${sel.entity.z})`;
+  render();
+}
+
+function toggleCrop() {
+  const sel = getSelectedEntity();
+  if (!sel || sel.kind !== "placement") return;
+  sel.entity.cropped = !sel.entity.cropped;
+  state.lastAction = `Toggled non-destructive board crop (${sel.entity.cropped ? "ON" : "OFF"})`;
+  render();
+}
+
+function editBoardNote() {
+  const sel = getSelectedEntity();
+  if (!sel || sel.kind !== "placement") return;
+  const val = window.prompt("Board-local caption/note (only affects this board):", sel.entity.boardNote || "");
+  if (val !== null) {
+    sel.entity.boardNote = val;
+    state.lastAction = `Updated board-local note on "${sel.item.title}"`;
+    render();
+  }
+}
+
+function promoteNoteToLibrary() {
+  const sel = getSelectedEntity();
+  if (!sel || sel.kind !== "note") return;
+  captureNewItem({
+    type: "bookmark",
+    title: sel.entity.text.slice(0, 42),
+    src: ART.zineType,
+    sourceUrl: "local://notes/" + sel.entity.id,
+    tags: ["note"],
+  });
+}
+
+function zoomBy(factor) {
+  const cam = activeCam();
+  cam.zoom = Math.min(2.4, Math.max(0.35, +(cam.zoom * factor).toFixed(2)));
+  state.lastAction = `Zoomed canvas to ${Math.round(cam.zoom * 100)}%`;
+  render();
+}
+
+function resetCamera() {
+  state.cameras[state.activeBoardId] = { x: 40, y: 30, zoom: 0.95 };
+  state.lastAction = "Reset canvas view";
+  render();
+}
+
+// ============================================================================
+// 4. SHARED CANVAS HTML RENDERER (with Hand-Drawn Arrows, Decor & Paper Surfaces)
+// ============================================================================
+function renderDecorSVG(kind, color) {
+  const c = color || "#f2cc8f";
+  switch (kind) {
+    // --- LINES & DIVIDERS ---
+    case "swirl":
+      return `<svg viewBox="0 0 150 44">
+        <path d="M8 28 Q36 10 68 24 T138 18" fill="none" stroke="${c}" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M12 34 Q42 18 74 29 T142 23" fill="none" stroke="${c}" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
+      </svg>`;
+    case "zigzag":
+      return `<svg viewBox="0 0 150 34">
+        <path d="M6 24 L20 10 L35 25 L50 9 L66 24 L82 10 L98 25 L114 9 L130 24 L144 12" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    case "scallop":
+      return `<svg viewBox="0 0 154 34">
+        <path d="M6 24 Q18 4 30 24 Q42 4 54 24 Q66 4 78 24 Q90 4 102 24 Q114 4 126 24 Q138 4 148 24" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>
+      </svg>`;
+    case "bracket":
+      return `<svg viewBox="0 0 48 130">
+        <path d="M34 8 C18 10 22 44 18 54 C15 62 8 65 8 65 C8 65 15 68 18 76 C22 86 18 120 34 122" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>`;
+    case "dottedLine":
+      return `<svg viewBox="0 0 156 26">
+        <path d="M8 13 Q78 9 148 14" fill="none" stroke="${c}" stroke-width="3.6" stroke-dasharray="2 12" stroke-linecap="round"/>
+      </svg>`;
+    case "sketchRule":
+      return `<svg viewBox="0 0 160 28">
+        <path d="M6 12 Q80 8 154 13" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M10 18 Q82 15 150 19" fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round" opacity="0.6"/>
+      </svg>`;
+
+    // --- DOODLES ---
+    case "sparkle":
+      return `<svg viewBox="0 0 80 80">
+        <path d="M40 8 Q42 35 72 40 Q42 44 40 72 Q37 44 8 40 Q37 35 40 8 Z" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M40 14 Q41 36 65 40 Q41 43 40 66 Q38 43 15 40 Q38 36 40 14 Z" fill="none" stroke="${c}" stroke-width="1.3" opacity="0.55" transform="rotate(4 40 40)"/>
+        <path d="M62 12 L64 20 M58 16 L68 16" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>`;
+    case "starCluster":
+      return `<svg viewBox="0 0 96 68">
+        <path d="M26 10 L30 24 L44 26 L32 34 L36 48 L25 39 L14 47 L18 33 L7 25 L21 23 Z" fill="none" stroke="${c}" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M68 14 L70 22 L78 23 L71 28 L73 36 L67 31 L60 35 L63 27 L57 22 L65 21 Z" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M56 44 L58 50 L64 51 L59 54 L60 60 L55 56 L50 59 L52 54 L47 50 L53 49 Z" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round"/>
+      </svg>`;
+    case "heart":
+      return `<svg viewBox="0 0 80 80">
+        <path d="M40 66 C18 50 10 34 16 22 C21 12 34 13 40 24 C46 13 59 12 64 22 C70 34 62 50 40 66 Z" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M40 63 C22 49 14 35 19 25 C23 16 34 17 40 26 C46 17 57 16 61 25 C66 35 58 49 40 63 Z" fill="none" stroke="${c}" stroke-width="1.4" opacity="0.55"/>
+      </svg>`;
+    case "circle":
+      return `<svg viewBox="0 0 160 110" preserveAspectRatio="none">
+        <path d="M24 22 C60 6 132 10 148 48 C160 78 122 104 68 100 C20 96 4 70 14 38 C22 16 66 10 118 18" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round"/>
+      </svg>`;
+    case "flower":
+      return `<svg viewBox="0 0 80 80">
+        <circle cx="40" cy="40" r="8" fill="none" stroke="${c}" stroke-width="2.6"/>
+        <path d="M40 31 C34 14 46 14 40 31 M49 40 C66 34 66 46 49 40 M40 49 C46 66 34 66 40 49 M31 40 C14 46 14 34 31 40" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M46 34 C58 20 66 28 46 34 M46 46 C60 58 52 66 46 46 M34 46 C22 60 14 52 34 46 M34 34 C20 22 28 14 34 34" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>`;
+    case "leafSprig":
+      return `<svg viewBox="0 0 88 112">
+        <path d="M24 102 Q36 58 64 14" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M31 82 Q12 72 16 58 Q30 62 31 82 Z" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M40 62 Q62 62 66 46 Q48 44 40 62 Z" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M49 44 Q32 32 38 18 Q52 24 49 44 Z" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M58 28 Q74 26 76 14 Q62 14 58 28 Z" fill="none" stroke="${c}" stroke-width="2.2" stroke-linejoin="round"/>
+      </svg>`;
+    case "burst":
+      return `<svg viewBox="0 0 80 68">
+        <path d="M40 8 L40 24 M14 18 L27 29 M66 18 L53 29 M8 44 L24 42 M72 44 L56 42 M22 60 L32 49 M58 60 L48 49" stroke="${c}" stroke-width="3" stroke-linecap="round"/>
+      </svg>`;
+    case "spiral":
+      return `<svg viewBox="0 0 80 80">
+        <path d="M40 40 C42 34 49 35 49 42 C49 51 36 53 31 45 C25 35 33 22 45 22 C60 22 66 39 58 53 C49 68 25 68 16 52 C8 37 16 14 38 10" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round"/>
+      </svg>`;
+    default:
+      return "";
+  }
+}
+
+function renderArrowPreviewSVG(style, color) {
+  const c = color || "#e07a5f";
+  switch (style) {
+    case "curved":
+      return `<svg viewBox="0 0 120 46"><path d="M12 34 Q58 10 106 24" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round"/><path d="M93 13 L107 24 L92 32" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case "swoosh":
+      return `<svg viewBox="0 0 120 46"><path d="M10 40 Q56 -4 108 26" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round"/><path d="M12 42 Q58 0 106 28" fill="none" stroke="${c}" stroke-width="1.2" opacity="0.55" stroke-linecap="round"/><path d="M96 13 L109 27 L92 33" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case "straight":
+      return `<svg viewBox="0 0 120 46"><path d="M12 24 Q60 21 106 24" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round"/><path d="M93 14 L107 24 L93 34" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case "double":
+      return `<svg viewBox="0 0 120 46"><path d="M16 24 Q60 15 104 24" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round"/><path d="M27 14 L14 24 L27 33 M93 14 L106 24 L93 33" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case "dashed":
+      return `<svg viewBox="0 0 120 46"><path d="M12 33 Q58 10 106 24" fill="none" stroke="${c}" stroke-width="2.8" stroke-dasharray="7 6" stroke-linecap="round"/><path d="M93 13 L107 24 L92 32" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case "loop":
+      return `<svg viewBox="0 0 120 46"><path d="M10 26 C46 6 66 28 50 36 C36 42 32 22 52 16 C72 10 92 22 106 32" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round"/><path d="M92 34 L107 33 L103 19" fill="none" stroke="${c}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    default:
+      return "";
+  }
+}
+
+function renderHandDrawnArrowSVG(a, fallbackColor, isSelected) {
+  const ox = 4000;
+  const x1 = a.x1 + ox, y1 = a.y1 + ox, x2 = a.x2 + ox, y2 = a.y2 + ox;
+  const dx = x2 - x1, dy = y2 - y1;
+  const dist = Math.hypot(dx, dy) || 1;
+  const nx = -dy / dist, ny = dx / dist;
+  const style = a.style || "curved";
+  const flip = a.flip || ((a.id.charCodeAt(a.id.length - 1) || 7) % 2 === 0 ? 1 : -1);
+  const bend = style === "straight" ? 4 * flip : style === "swoosh" ? Math.min(115, dist * 0.42) * flip : Math.min(54, dist * 0.2) * flip;
+  const cx = (x1 + x2) / 2 + nx * bend;
+  const cy = (y1 + y2) / 2 + ny * bend;
+
+  let mainPath = `M${x1},${y1} Q${cx.toFixed(1)},${cy.toFixed(1)} ${x2},${y2}`;
+  let ghostPath = `M${(x1+1).toFixed(1)},${(y1-1).toFixed(1)} Q${(cx-1.5).toFixed(1)},${(cy+1.5).toFixed(1)} ${(x2-0.5).toFixed(1)},${(y2+0.5).toFixed(1)}`;
+  let endTangentX = x2 - cx, endTangentY = y2 - cy;
+
+  if (style === "loop") {
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    const ux = dx / dist, uy = dy / dist;
+    const r = Math.min(28, Math.max(14, dist * 0.16));
+    const p1x = mx + ux * r + nx * r * 1.4 * flip;
+    const p1y = my + uy * r + ny * r * 1.4 * flip;
+    const p2x = mx - ux * r + nx * r * 1.4 * flip;
+    const p2y = my - uy * r + ny * r * 1.4 * flip;
+    mainPath = `M${x1},${y1} C${p1x.toFixed(1)},${p1y.toFixed(1)} ${p2x.toFixed(1)},${p2y.toFixed(1)} ${x2},${y2}`;
+    ghostPath = "";
+    endTangentX = x2 - p2x; endTangentY = y2 - p2y;
+  }
+
+  const headLen = Math.min(18, Math.max(11, dist * 0.22));
+  const angEnd = Math.atan2(endTangentY, endTangentX);
+  const h1x = x2 - headLen * Math.cos(angEnd - 0.52), h1y = y2 - headLen * Math.sin(angEnd - 0.52);
+  const h2x = x2 - headLen * Math.cos(angEnd + 0.46), h2y = y2 - headLen * Math.sin(angEnd + 0.46);
+  const endHead = `<path d="M${h1x.toFixed(1)},${h1y.toFixed(1)} Q${((x2+h1x)/2+1).toFixed(1)},${((y2+h1y)/2-1).toFixed(1)} ${x2},${y2} Q${((x2+h2x)/2-1).toFixed(1)},${((y2+h2y)/2+1).toFixed(1)} ${h2x.toFixed(1)},${h2y.toFixed(1)}" />`;
+
+  let startHead = "";
+  if (style === "double") {
+    const angStart = Math.atan2(y1 - cy, x1 - cx);
+    const s1x = x1 - headLen * Math.cos(angStart - 0.52), s1y = y1 - headLen * Math.sin(angStart - 0.52);
+    const s2x = x1 - headLen * Math.cos(angStart + 0.46), s2y = y1 - headLen * Math.sin(angStart + 0.46);
+    startHead = `<path d="M${s1x.toFixed(1)},${s1y.toFixed(1)} L${x1},${y1} L${s2x.toFixed(1)},${s2y.toFixed(1)}" />`;
+  }
+
+  const col = a.color || fallbackColor;
+  const sw = a.brush === "marker" ? 4.2 : 2.6;
+  const dash = style === "dashed" ? `stroke-dasharray="9 7"` : "";
+
+  return `
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      ${isSelected ? `<path d="${mainPath}" stroke="#6366f1" stroke-width="${sw + 7}" opacity="0.28" />` : ""}
+      <g stroke="${col}" stroke-width="${sw}">
+        <path d="${mainPath}" ${dash} />
+        ${ghostPath && style !== "dashed" ? `<path d="${ghostPath}" stroke-width="${(sw*0.46).toFixed(1)}" opacity="0.52" />` : ""}
+        ${endHead}
+        ${startHead}
+      </g>
+      <path d="${mainPath}" stroke="transparent" stroke-width="22" class="interactive-svg" data-entity-kind="arrow" data-id="${a.id}" />
+    </g>
+  `;
+}
+
+function renderSectionBorderVisual(s, col) {
+  const bs = s.borderStyle || "dashed";
+  if (bs === "sketch") {
+    return `<svg class="canvas-section-svg-border" viewBox="0 0 200 140" preserveAspectRatio="none">
+      <path d="M4,8 Q100,2 195,7 Q199,70 194,134 Q100,138 6,133 Q1,70 4,8 Z" fill="none" stroke="${col}" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linecap="round" opacity="0.82"/>
+      <path d="M7,5 Q102,9 197,5 Q194,72 197,136 Q98,132 3,136 Q6,68 7,5 Z" fill="none" stroke="${col}" stroke-width="1.1" vector-effect="non-scaling-stroke" opacity="0.42"/>
+    </svg>`;
+  }
+  if (bs === "corners") {
+    return `<svg class="canvas-section-svg-border" viewBox="0 0 200 140" preserveAspectRatio="none">
+      <path d="M4,24 L4,4 L24,4 M176,4 L196,4 L196,24 M196,116 L196,136 L176,136 M24,136 L4,136 L4,116" fill="none" stroke="${col}" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/>
+    </svg>`;
+  }
+  return "";
+}
+
+function renderCanvasHTML() {
+  const board = activeBoard();
+  const cam = activeCam();
+  const itemsById = Object.fromEntries(state.library.map(i => [i.id, i]));
+
+  const defaultInk = isBoardDark(board) ? LIGHT_INK : DARK_INK;
+
+  const sectionsHTML = board.sections.map(s => {
+    const sel = state.selectedIds.includes(s.id);
+    const bs = s.borderStyle || "dashed";
+    const bCol = s.borderColor || defaultInk;
+    const lStyle = s.labelStyle || "pill";
+    const lFont = `font-${s.labelFont || "hand"}`;
+    const lSize = s.labelSize || 15;
+    const lCol = s.labelColor || bCol;
+    const cssBorder = (bs === "sketch" || bs === "corners" || bs === "none")
+      ? "border:none;"
+      : bs === "double"
+        ? `border:4px double ${bCol};`
+        : `border:2px ${bs} ${bCol};`;
+    return `
+      <div class="canvas-section ${sel ? "selected" : ""}" data-entity-kind="section" data-id="${s.id}"
+           style="left:${s.x}px; top:${s.y}px; width:${s.w}px; height:${s.h}px; ${cssBorder} background:rgba(128,128,128,0.04);">
+        ${renderSectionBorderVisual(s, bCol)}
+        <div class="canvas-section-label label-${lStyle} ${lFont}" style="font-size:${lSize}pt; color:${lCol};" data-section-label="${s.id}">${escapeHtml(s.label)}</div>
+        ${sel ? `<div class="handle-resize" data-resize-kind="section" data-id="${s.id}"></div>` : ""}
+      </div>
+    `;
+  }).join("");
+
+  const placementsHTML = board.placements.map(p => {
+    const item = itemsById[p.itemId];
+    if (!item) return "";
+    const sel = state.selectedIds.includes(p.id);
+    const frameClass = p.frame && p.frame !== "none" ? `frame-${p.frame}` : "";
+    let inner = "";
+    if (item.type === "bookmark") {
+      inner = `
+        <div class="node-bookmark-card">
+          <div class="node-bookmark-thumb"><img src="${item.src}" alt="" /></div>
+          <div class="node-bookmark-meta">
+            <div class="node-bookmark-title">🔗 ${escapeHtml(item.title)}</div>
+            <div class="node-bookmark-url">${escapeHtml(item.sourceUrl)}</div>
+          </div>
+        </div>
+      `;
+    } else if (p.frame === "polaroid") {
+      const capFont = `font-${p.captionFont || "hand"}`;
+      const capSize = p.captionSize || 14;
+      inner = `
+        <div class="polaroid-photo">
+          <img src="${item.src}" alt="" />
+          ${item.type === "video" ? `<div class="node-video-badge"><span class="node-video-pulse"></span>CLIP</div>` : ""}
+          ${p.cropped ? `<div class="node-crop-badge">Cropped</div>` : ""}
+        </div>
+        <div class="polaroid-chin ${capFont}" style="font-size:${capSize}pt;" data-polaroid-caption="${p.id}" title="Double-click to write on Polaroid">
+          ${p.boardNote ? escapeHtml(p.boardNote) : `<span class="polaroid-placeholder">double-click to write…</span>`}
+        </div>
+      `;
+    } else {
+      inner = `
+        <img src="${item.src}" alt="" />
+        ${item.type === "video" ? `<div class="node-video-badge"><span class="node-video-pulse"></span>CLIP</div>` : ""}
+        ${p.cropped ? `<div class="node-crop-badge">Cropped</div>` : ""}
+        ${p.boardNote ? `<div class="node-board-note">${escapeHtml(p.boardNote)}</div>` : ""}
+      `;
+    }
+    return `
+      <div class="canvas-node ${frameClass} ${sel ? "selected" : ""}" data-entity-kind="placement" data-id="${p.id}"
+           style="left:${p.x}px; top:${p.y}px; width:${p.w}px; height:${p.h}px; z-index:${p.z}; transform:rotate(${p.rotation || 0}deg);">
+        ${p.frame === "taped" ? `<div class="frame-tape-strip frame-tape-left"></div><div class="frame-tape-strip frame-tape-right"></div>` : ""}
+        <div class="canvas-node-inner ${p.cropped ? "cropped" : ""}">
+          ${inner}
+        </div>
+        ${sel ? `
+          <div class="handle-rotate" data-rotate-kind="placement" data-rotate-id="${p.id}" title="Drag to rotate"></div>
+          <div class="handle-resize" data-resize-kind="placement" data-id="${p.id}" title="Drag to resize"></div>
+        ` : ""}
+      </div>
+    `;
+  }).join("");
+
+  const notesHTML = board.notes.map(n => {
+    const sel = state.selectedIds.includes(n.id);
+    const fontClass = `font-${n.font || "hand"}`;
+    const isTrans = n.bgColor === "transparent";
+    const bgStyle = isTrans ? "background:transparent;" : `background:${n.bgColor || "#fef3c7"};`;
+    const colorStyle = `color:${n.textColor || (isTrans ? defaultInk : "#451a03")};`;
+    const sizeStyle = `font-size:${n.fontSize || 14}pt;`;
+    return `
+      <div class="canvas-node ${sel ? "selected" : ""}" data-entity-kind="note" data-id="${n.id}"
+           style="left:${n.x}px; top:${n.y}px; width:${n.w}px; height:${n.h}px; z-index:${n.z}; transform:rotate(${n.rotation || 0}deg);">
+        <div class="node-sticky ${isTrans ? "is-transparent" : ""}" style="${bgStyle} ${colorStyle}">
+          <div class="node-sticky-text ${fontClass}" style="${sizeStyle}">${escapeHtml(n.text)}</div>
+          <div class="node-sticky-foot"><span>Double-click to edit</span></div>
+        </div>
+        ${sel ? `
+          <div class="handle-rotate" data-rotate-kind="note" data-rotate-id="${n.id}" title="Drag to rotate"></div>
+          <div class="handle-resize" data-resize-kind="note" data-id="${n.id}" title="Drag to resize"></div>
+        ` : ""}
+      </div>
+    `;
+  }).join("");
+
+  const decorsHTML = (board.decors || []).map(d => {
+    const sel = state.selectedIds.includes(d.id);
+    return `
+      <div class="canvas-decor ${sel ? "selected" : ""}" data-entity-kind="decor" data-id="${d.id}"
+           style="left:${d.x}px; top:${d.y}px; width:${d.w}px; height:${d.h}px; z-index:${d.z}; transform:rotate(${d.rotation || 0}deg);">
+        ${renderDecorSVG(d.kind, d.color)}
+        ${sel ? `
+          <div class="handle-rotate" data-rotate-kind="decor" data-rotate-id="${d.id}" title="Drag to rotate"></div>
+          <div class="handle-resize" data-resize-kind="decor" data-id="${d.id}" title="Drag to resize"></div>
+        ` : ""}
+      </div>
+    `;
+  }).join("");
+
+  const fallbackStroke = state.variant === "B" ? "#241f1a" : "#f4efe6";
+  const fallbackArrow = state.variant === "B" ? "#b45309" : "#f2cc8f";
+  const arrowsSVG = board.arrows.map(a => renderHandDrawnArrowSVG(a, fallbackArrow, state.selectedIds.includes(a.id))).join("");
+
+  // Draggable endpoint handles for any selected arrow
+  const arrowHandlesHTML = board.arrows
+    .filter(a => state.selectedIds.includes(a.id))
+    .map(a => `
+      <div class="arrow-endpoint-handle" data-arrow-end="start" data-arrow-id="${a.id}" style="left:${a.x1}px; top:${a.y1}px;" title="Drag arrow tail"></div>
+      <div class="arrow-endpoint-handle" data-arrow-end="end" data-arrow-id="${a.id}" style="left:${a.x2}px; top:${a.y2}px;" title="Drag arrow head"></div>
+    `).join("");
+
+  const strokesSVG = board.strokes.map(st => {
+    if (!st.points.length) return "";
+    const d = st.points.map((pt, idx) => `${idx === 0 ? "M" : "L"}${pt[0] + 4000},${pt[1] + 4000}`).join(" ");
+    const col = st.color || fallbackStroke;
+    const sw = st.brush === "highlighter" ? 16 : st.brush === "marker" ? 6 : 2.8;
+    const op = st.brush === "highlighter" ? 0.34 : 0.9;
+    return `<path d="${d}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" opacity="${op}" />`;
+  }).join("");
+
+  const bg = board.bg || { mode: "color", color: "#1a1715", imageSrc: "", fit: "cover", dim: 0.45, pattern: "dot" };
+  const pattern = bg.pattern || (bg.showGrid === false ? "none" : "dot");
+  const useCustomBg = state.variant === "A" || bg.mode === "image";
+  const isLightColor = useCustomBg && bg.mode === "color" && (() => {
+    const hex = (bg.color || "#1a1715").replace("#", "");
+    if (hex.length !== 6) return false;
+    const r = parseInt(hex.slice(0,2), 16), g = parseInt(hex.slice(2,4), 16), b = parseInt(hex.slice(4,6), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 > 155;
+  })();
+  const lineCol = isLightColor ? "rgba(45,38,30,0.12)" : "rgba(255,255,255,0.1)";
+  let patternStyle = "";
+  if (pattern === "dot") patternStyle = `background-image:radial-gradient(${lineCol} 1.2px, transparent 1.2px); background-size:26px 26px;`;
+  else if (pattern === "lined") patternStyle = `background-image:repeating-linear-gradient(to bottom, transparent 0px, transparent 31px, ${lineCol} 31px, ${lineCol} 32px);`;
+  else if (pattern === "graph") patternStyle = `background-image:linear-gradient(to right, ${lineCol} 1px, transparent 1px), linear-gradient(to bottom, ${lineCol} 1px, transparent 1px); background-size:28px 28px;`;
+
+  const vpStyle = useCustomBg ? `background-color:${bg.color}; background-image:none;` : "";
+  const bgLayersHTML = useCustomBg ? `
+    ${bg.mode === "image" && bg.imageSrc ? `
+      <div class="canvas-bg-image" style="background-image:url('${bg.imageSrc}'); background-size:${bg.fit === "tile" ? "260px auto" : "cover"}; background-repeat:${bg.fit === "tile" ? "repeat" : "no-repeat"}; background-position:center;"></div>
+      <div class="canvas-bg-scrim" style="background:rgba(10,11,14,${bg.dim ?? 0.45});"></div>
+    ` : ""}
+    ${pattern !== "none" ? `<div class="canvas-bg-grid" style="${patternStyle}"></div>` : ""}
+  ` : "";
+
+  return `
+    <div class="canvas-viewport tool-${state.tool}" id="canvas-viewport" style="${vpStyle}">
+      ${bgLayersHTML}
+      <div class="canvas-world" id="canvas-world" style="transform: translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom}); z-index:1;">
+        ${sectionsHTML}
+        ${placementsHTML}
+        ${notesHTML}
+        ${decorsHTML}
+        <svg class="canvas-svg-layer" id="canvas-svg" style="z-index:25;">
+          ${arrowsSVG}
+          ${strokesSVG}
+          <g id="svg-draft"></g>
+        </svg>
+        ${arrowHandlesHTML}
+      </div>
+    </div>
+  `;
+}
+
+function renderLibraryCardsHTML(items) {
+  return items.map(item => {
+    const usedOn = boardsUsingItem(item.id).length;
+    return `
+      <div class="lib-card" draggable="true" data-drag-item="${item.id}">
+        <img src="${item.src}" alt="${escapeHtml(item.title)}" />
+        <button class="lib-card-add" data-add-item="${item.id}">+ Board</button>
+        ${usedOn ? `<span class="lib-card-boards-dot">${usedOn} board${usedOn > 1 ? "s" : ""}</span>` : ""}
+        <div class="lib-card-body">
+          <div class="lib-card-title">${item.type === "bookmark" ? "🔗 " : item.type === "video" ? "▶ " : ""}${escapeHtml(item.title)}</div>
+          <div class="lib-card-tags">
+            ${item.tags.map(t => `<span class="lib-card-tag">#${escapeHtml(t)}</span>`).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+// ============================================================================
+// 5. VARIANT A — DARK GALLERY + SLIDE-OUT LIBRARY DRAWER
+// ============================================================================
+function renderVariantA() {
+  const board = activeBoard();
+  const cam = activeCam();
+  const sel = getSelectedEntity();
+  const tools = [
+    { id: "select", icon: "↖", label: "Select & Move" },
+    { id: "pan", icon: "✋", label: "Pan Canvas" },
+    { id: "section", icon: "▢", label: "Labeled Section" },
+    { id: "note", icon: "📝", label: "Board Note" },
+    { id: "arrow", icon: "↗", label: "Arrow Connector" },
+    { id: "pen", icon: "✎", label: "Freehand Sketch" },
+  ];
+
+  return `
+    <div class="variant-A">
+      ${renderCanvasHTML()}
+
+      <!-- Floating Top Bar -->
+      <div class="va-top-bar">
+        <div class="va-pill">
+          <span style="font-size:15px; padding-left:4px;">✦</span>
+          <select class="va-select" id="board-select">
+            ${state.boards.map(b => `<option value="${b.id}" ${b.id === board.id ? "selected" : ""}>${escapeHtml(b.name)}</option>`).join("")}
+          </select>
+          <span style="font-size:11px; opacity:0.55; padding-right:4px;">${board.placements.length} items</span>
+        </div>
+
+        <div class="va-pill">
+          <button class="va-btn ${state.vaBgMenuOpen ? "primary" : ""}" id="va-toggle-bg">🎨 Background</button>
+          <button class="va-btn" id="open-capture-btn">+ Capture / Paste</button>
+          <button class="va-btn ${state.vaDrawerOpen ? "primary" : ""}" id="va-toggle-drawer">
+            Library (${state.library.length})
+          </button>
+        </div>
+      </div>
+
+      <!-- Board Background Popover -->
+      ${state.vaBgMenuOpen ? (() => {
+        const bg = board.bg;
+        const swatches = ["#f6f1e7", "#faf9f6", "#ebe3d5", "#f2e7e5", "#e3eae4", "#1a1715", "#0d0e11", "#111815", "#131826", "#3b231c"];
+        const patterns = [
+          { id: "dot", label: "Dots" },
+          { id: "lined", label: "Lined" },
+          { id: "graph", label: "Graph" },
+          { id: "none", label: "Plain" },
+        ];
+        const curPattern = bg.pattern || "dot";
+        const imgItems = state.library.filter(i => i.type === "image");
+        return `
+          <div class="va-bg-popover" id="va-bg-popover">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="font-size:13px;">Page Background</strong>
+              <button class="va-btn" style="padding:3px 7px;" id="va-close-bg">✕</button>
+            </div>
+            <div>
+              <div style="font-size:11px; color:#a1a1aa; margin-bottom:6px;">Page Color</div>
+              <div class="va-bg-swatches">
+                ${swatches.map(hex => `
+                  <button class="va-bg-swatch ${bg.mode === "color" && bg.color.toLowerCase() === hex ? "active" : ""}"
+                          data-bg-color="${hex}" style="background:${hex};" title="${hex}"></button>
+                `).join("")}
+                <label title="Custom color" style="display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:999px; border:1px dashed rgba(255,255,255,0.35); cursor:pointer; font-size:12px;">
+                  +<input type="color" id="va-bg-color-input" value="${bg.color}" style="opacity:0; width:0; height:0; position:absolute;" />
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <div style="font-size:11px; color:#a1a1aa; margin-bottom:6px;">Paper Pattern</div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                ${patterns.map(pt => `
+                  <button class="va-btn ${curPattern === pt.id ? "primary" : ""}" style="padding:4px 9px; font-size:11px; background:${curPattern === pt.id ? "#6366f1" : "rgba(255,255,255,0.07)"};" data-bg-pattern="${pt.id}">${pt.label}</button>
+                `).join("")}
+              </div>
+            </div>
+
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <span style="font-size:11px; color:#a1a1aa;">Background Image</span>
+                <label class="va-btn" style="padding:3px 8px; font-size:11px; background:rgba(255,255,255,0.08); cursor:pointer;">
+                  Upload file
+                  <input type="file" id="va-bg-file-input" accept="image/*" style="display:none;" />
+                </label>
+              </div>
+              <div class="va-bg-thumbs">
+                ${imgItems.slice(0, 8).map(it => `
+                  <button class="va-bg-thumb ${bg.mode === "image" && bg.imageSrc === it.src ? "active" : ""}"
+                          data-bg-image="${it.id}" title="Use ${escapeHtml(it.title)} as board background">
+                    <img src="${it.src}" alt="" />
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+
+            ${bg.mode === "image" && bg.imageSrc ? `
+              <div style="display:flex; flex-direction:column; gap:7px; padding-top:4px; border-top:1px solid rgba(255,255,255,0.08);">
+                <div style="display:flex; align-items:center; justify-content:space-between;">
+                  <span style="font-size:11px; color:#a1a1aa;">Image Fit</span>
+                  <div style="display:flex; gap:4px;">
+                    <button class="va-btn ${bg.fit === "cover" ? "primary" : ""}" style="padding:3px 9px; font-size:11px;" data-bg-fit="cover">Cover</button>
+                    <button class="va-btn ${bg.fit === "tile" ? "primary" : ""}" style="padding:3px 9px; font-size:11px;" data-bg-fit="tile">Tile</button>
+                  </div>
+                </div>
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11px; color:#a1a1aa;">
+                  <span>Dim overlay (${Math.round((bg.dim ?? 0.45) * 100)}%)</span>
+                  <input type="range" id="va-bg-dim" min="0" max="0.85" step="0.05" value="${bg.dim ?? 0.45}" style="width:120px;" />
+                </label>
+                <button class="va-btn" id="va-bg-clear-img" style="justify-content:center; background:rgba(255,255,255,0.06); font-size:11.5px;">Remove background image</button>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      })() : ""}
+
+      <!-- Contextual Selection Floating Bar -->
+      ${sel ? `
+        <div class="va-pill va-context-bar">
+          ${sel.kind === "placement" ? `
+            <span style="font-size:11.5px; opacity:0.7; padding:0 4px;">${escapeHtml(sel.item.title)}</span>
+            <button class="va-btn" id="ctx-frame">Frame: ${sel.entity.frame || "none"}</button>
+            ${sel.entity.frame === "polaroid" ? `
+              <select class="ctx-select" id="ctx-caption-font" title="Polaroid handwriting font">
+                ${FONTS.map(f => `<option value="${f.id}" ${(sel.entity.captionFont || "hand") === f.id ? "selected" : ""}>${f.label}</option>`).join("")}
+              </select>
+              <div class="pt-stepper" title="Polaroid caption size (pt)">
+                <button data-pt-step="caption" data-delta="-1">−</button>
+                <input type="number" id="ctx-caption-pt" min="8" max="72" value="${sel.entity.captionSize || 14}" />
+                <span style="opacity:0.65;">pt</span>
+                <button data-pt-step="caption" data-delta="1">+</button>
+              </div>
+            ` : ""}
+            <button class="va-btn" id="ctx-crop">${sel.entity.cropped ? "Uncrop" : "Crop"}</button>
+            <button class="va-btn" id="ctx-note">Caption</button>
+            <button class="va-btn" id="ctx-set-bg">Set as BG</button>
+            <button class="va-btn" id="ctx-front">↑</button>
+            <button class="va-btn" id="ctx-back">↓</button>
+          ` : sel.kind === "note" ? `
+            <select class="ctx-select" id="ctx-note-font" title="Font">
+              ${FONTS.map(f => `<option value="${f.id}" ${(sel.entity.font || "hand") === f.id ? "selected" : ""}>${f.label}</option>`).join("")}
+            </select>
+            <div class="pt-stepper" title="Font size (pt)">
+              <button data-pt-step="note" data-delta="-1">−</button>
+              <input type="number" id="ctx-note-pt" min="8" max="96" value="${sel.entity.fontSize || 14}" />
+              <span style="opacity:0.65;">pt</span>
+              <button data-pt-step="note" data-delta="1">+</button>
+            </div>
+            <div style="display:flex; gap:4px; align-items:center; padding:0 4px;" title="Text color">
+              <span style="font-size:10px; opacity:0.6;">A</span>
+              ${INK_COLORS.map(c => `<button class="mini-swatch ${sel.entity.textColor === c ? "active" : ""}" data-note-color="${c}" style="background:${c};"></button>`).join("")}
+            </div>
+            <div style="display:flex; gap:4px; align-items:center; padding:0 4px;" title="Paper color">
+              <span style="font-size:10px; opacity:0.6;">BG</span>
+              ${PAPER_COLORS.map(c => `<button class="mini-swatch ${sel.entity.bgColor === c ? "active" : ""}" data-note-bg="${c}" style="background:${c === "transparent" ? "repeating-conic-gradient(#555 0% 25%, #222 0% 50%) 50% / 8px 8px" : c};" title="${c === "transparent" ? "No card (transparent)" : c}"></button>`).join("")}
+            </div>
+            <button class="va-btn" id="ctx-promote">Save to Library</button>
+          ` : sel.kind === "decor" ? `
+            <span style="font-size:11.5px; opacity:0.75; padding:0 4px;">Decor</span>
+            <div style="display:flex; gap:4px; align-items:center;">
+              ${INK_COLORS.map(c => `<button class="mini-swatch ${sel.entity.color === c ? "active" : ""}" data-decor-color="${c}" style="background:${c};"></button>`).join("")}
+            </div>
+            <button class="va-btn" id="ctx-front">↑</button>
+            <button class="va-btn" id="ctx-back">↓</button>
+          ` : sel.kind === "arrow" ? `
+            <span style="font-size:11.5px; opacity:0.75; padding:0 4px;">Arrow</span>
+            <select class="ctx-select" id="ctx-arrow-style" title="Arrow style">
+              ${ARROW_STYLES.map(st => `<option value="${st.id}" ${(sel.entity.style || "curved") === st.id ? "selected" : ""}>${st.label}</option>`).join("")}
+            </select>
+            <button class="va-btn" id="ctx-arrow-flip" title="Flip curve direction">⇄ Flip</button>
+            <button class="va-btn" id="ctx-arrow-brush">${sel.entity.brush === "marker" ? "Marker" : "Fine Pen"}</button>
+            <div style="display:flex; gap:4px; align-items:center;">
+              ${INK_COLORS.map(c => `<button class="mini-swatch ${sel.entity.color === c ? "active" : ""}" data-arrow-color="${c}" style="background:${c};"></button>`).join("")}
+            </div>
+          ` : `
+            <span style="font-size:11.5px; opacity:0.75; padding:0 4px;">Section</span>
+            <select class="ctx-select" id="ctx-sec-border" title="Section border">
+              ${SECTION_BORDERS.map(b => `<option value="${b.id}" ${(sel.entity.borderStyle || "dashed") === b.id ? "selected" : ""}>Border: ${b.label}</option>`).join("")}
+            </select>
+            <select class="ctx-select" id="ctx-sec-label-style" title="Heading look">
+              ${SECTION_LABEL_STYLES.map(l => `<option value="${l.id}" ${(sel.entity.labelStyle || "pill") === l.id ? "selected" : ""}>Label: ${l.label}</option>`).join("")}
+            </select>
+            <select class="ctx-select" id="ctx-sec-font" title="Heading font">
+              ${FONTS.map(f => `<option value="${f.id}" ${(sel.entity.labelFont || "hand") === f.id ? "selected" : ""}>${f.label}</option>`).join("")}
+            </select>
+            <div class="pt-stepper" title="Section label size (pt)">
+              <button data-pt-step="section" data-delta="-1">−</button>
+              <input type="number" id="ctx-sec-pt" min="8" max="72" value="${sel.entity.labelSize || 15}" />
+              <span style="opacity:0.65;">pt</span>
+              <button data-pt-step="section" data-delta="1">+</button>
+            </div>
+            <div style="display:flex; gap:4px; align-items:center;" title="Section color">
+              ${INK_COLORS.slice(0, 7).map(c => `<button class="mini-swatch ${sel.entity.borderColor === c ? "active" : ""}" data-sec-color="${c}" style="background:${c};"></button>`).join("")}
+            </div>
+            <button class="va-btn" id="ctx-sec-rename">Rename</button>
+          `}
+          <button class="va-btn" style="color:#fda4af;" id="ctx-delete">Remove</button>
+        </div>
+      ` : ""}
+
+      <!-- Floating Vertical Whiteboard & Junk Journal Toolbar -->
+      <div class="va-left-tools">
+        ${tools.map(t => `
+          <button class="va-tool-btn ${state.tool === t.id ? "active" : ""}" data-tool="${t.id}" title="${t.label}">${t.icon}</button>
+        `).join("")}
+        <div class="va-tool-sep"></div>
+        <button class="va-tool-btn ${state.vaDecorMenuOpen ? "active" : ""}" id="va-toggle-decor" title="Hand-drawn doodles & lines (drag or click)">✦</button>
+      </div>
+
+      <!-- Hand-Drawn Doodles & Lines Popover -->
+      ${state.vaDecorMenuOpen ? (() => {
+        const wellClass = isColorDark(state.inkColor) ? "on-light" : "on-dark";
+        return `
+        <div class="va-decor-popover">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong style="font-size:12.5px;">Doodles & Lines</strong>
+            <span style="font-size:10px; color:#a1a1aa;">Drag or click</span>
+            <button class="va-btn" style="padding:2px 6px;" id="va-close-decor">✕</button>
+          </div>
+          <div class="va-decor-tabs">
+            <button class="va-decor-tab ${state.vaDecorTab === "doodles" ? "active" : ""}" data-decor-tab="doodles">Doodles</button>
+            <button class="va-decor-tab ${state.vaDecorTab === "lines" ? "active" : ""}" data-decor-tab="lines">Lines & Dividers</button>
+          </div>
+          <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+            <span style="font-size:10.5px; color:#a1a1aa;">Color:</span>
+            ${INK_COLORS.map(c => `<button class="mini-swatch ${state.inkColor === c ? "active" : ""}" data-ink-color="${c}" style="background:${c};"></button>`).join("")}
+          </div>
+          <div class="va-decor-grid">
+            ${(DECOR_CATALOG[state.vaDecorTab] || DECOR_CATALOG.doodles).map(item => `
+              <button class="va-decor-item" draggable="true" data-drag-decor="${item.kind}" data-add-decor="${item.kind}" title="Drag onto board or click to add">
+                <div class="preview-well ${wellClass}"><div style="width:62px; height:28px;">${renderDecorSVG(item.kind, state.inkColor)}</div></div>
+                <span>${item.label}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+        `;
+      })() : ""}
+
+      <!-- Visual Hand-Drawn Arrow Picker when Arrow tool is active -->
+      ${!state.vaDecorMenuOpen && state.tool === "arrow" ? (() => {
+        const wellClass = isColorDark(state.inkColor) ? "on-light" : "on-dark";
+        return `
+        <div class="va-decor-popover">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong style="font-size:12.5px;">Hand-Drawn Arrows</strong>
+            <span style="font-size:10.5px; color:#a1a1aa;">Drag on canvas</span>
+          </div>
+          <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+            <span style="font-size:10.5px; color:#a1a1aa;">Color:</span>
+            ${INK_COLORS.map(c => `<button class="mini-swatch ${state.inkColor === c ? "active" : ""}" data-ink-color="${c}" style="background:${c};"></button>`).join("")}
+          </div>
+          <div class="va-decor-grid">
+            ${ARROW_STYLES.map(st => `
+              <button class="va-decor-item ${state.arrowStyle === st.id ? "active" : ""}" data-pick-arrow-style="${st.id}">
+                <div class="preview-well ${wellClass}"><div style="width:74px; height:28px;">${renderArrowPreviewSVG(st.id, state.inkColor)}</div></div>
+                <span>${st.label}</span>
+              </button>
+            `).join("")}
+          </div>
+          <div style="display:flex; gap:4px; align-items:center;">
+            <span style="font-size:10.5px; color:#a1a1aa; margin-right:4px;">Brush:</span>
+            ${["pen", "marker"].map(b => `
+              <button class="va-btn ${state.brushStyle === b ? "primary" : ""}" style="padding:3px 9px; font-size:11px; background:${state.brushStyle === b ? "#6366f1" : "rgba(255,255,255,0.07)"};" data-brush="${b}">${b}</button>
+            `).join("")}
+          </div>
+        </div>
+        `;
+      })() : ""}
+
+      <!-- Ink Color & Brush Popover when Pen tool is active -->
+      ${!state.vaDecorMenuOpen && state.tool === "pen" ? `
+        <div class="va-ink-pill">
+          <div style="font-size:10.5px; color:#a1a1aa; font-weight:600;">Freehand Ink</div>
+          <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap; max-width:190px;">
+            ${INK_COLORS.map(c => `<button class="mini-swatch ${state.inkColor === c ? "active" : ""}" data-ink-color="${c}" style="background:${c};"></button>`).join("")}
+          </div>
+          <div style="display:flex; gap:4px;">
+            ${["pen", "marker", "highlighter"].map(b => `
+              <button class="va-btn ${state.brushStyle === b ? "primary" : ""}" style="padding:3px 8px; font-size:11px; background:${state.brushStyle === b ? "#6366f1" : "rgba(255,255,255,0.07)"};" data-brush="${b}">${b}</button>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+
+      <!-- Zoom Pill -->
+      <div class="va-pill va-zoom-pill ${state.vaDrawerOpen && !state.vaDrawerExpanded ? "drawer-open" : ""}">
+        <button class="va-btn" id="zoom-out">−</button>
+        <button class="va-btn" id="zoom-reset">${Math.round(cam.zoom * 100)}%</button>
+        <button class="va-btn" id="zoom-in">+</button>
+      </div>
+
+      <!-- Slide-Out Library Drawer -->
+      <aside class="va-drawer ${state.vaDrawerOpen ? "open" : ""} ${state.vaDrawerExpanded ? "expanded" : ""}">
+        <div class="va-drawer-head">
+          <div class="va-drawer-title-row">
+            <strong style="font-size:14px;">Library <span style="opacity:0.5; font-weight:400;">(${filteredLibrary().length})</span></strong>
+            <div style="display:flex; gap:6px;">
+              <button class="va-btn" id="va-expand-drawer">${state.vaDrawerExpanded ? "Split Drawer" : "Full Screen"}</button>
+              <button class="va-btn" id="va-close-drawer">✕</button>
+            </div>
+          </div>
+          <input class="va-search" id="lib-search" placeholder="Search library or Ctrl+V to paste…" value="${escapeHtml(state.search)}" />
+          <div class="va-tags">
+            ${allTags().map(t => `<button class="va-tag ${state.activeTag === t ? "active" : ""}" data-tag="${t}">${t === "all" ? "All" : "#" + t}</button>`).join("")}
+          </div>
+        </div>
+        <div class="va-masonry">
+          ${renderLibraryCardsHTML(filteredLibrary())}
+        </div>
+      </aside>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 6. VARIANT B — WARM TACTILE STUDIO — PERSISTENT SPLIT-PANE
+// ============================================================================
+function renderVariantB() {
+  const board = activeBoard();
+  const cam = activeCam();
+  const sel = getSelectedEntity();
+  const tools = [
+    { id: "select", label: "↖ Select" },
+    { id: "pan", label: "✋ Pan" },
+    { id: "section", label: "▢ Section" },
+    { id: "note", label: "📝 Sticky" },
+    { id: "arrow", label: "↗ Arrow" },
+    { id: "pen", label: "✎ Sketch" },
+  ];
+
+  return `
+    <div class="variant-B">
+      <!-- Permanent Left Library Pane -->
+      <aside class="vb-left">
+        <div class="vb-left-head">
+          <div class="vb-brand">
+            <h1>Atelier Library</h1>
+            <span style="font-size:11.5px; color:#6b5e50;">${state.library.length} saved locally</span>
+          </div>
+          <div class="vb-capture-strip">
+            <input class="vb-input" id="lib-search" placeholder="Filter library, or Ctrl+V anywhere…" value="${escapeHtml(state.search)}" />
+            <button class="vb-btn accent" id="open-capture-btn">+ Add</button>
+          </div>
+          <div class="vb-tags">
+            ${allTags().map(t => `<button class="vb-tag ${state.activeTag === t ? "active" : ""}" data-tag="${t}">${t === "all" ? "All" : "#" + t}</button>`).join("")}
+          </div>
+        </div>
+        <div class="vb-masonry">
+          ${renderLibraryCardsHTML(filteredLibrary())}
+        </div>
+      </aside>
+
+      <!-- Permanent Right Canvas Desk -->
+      <main class="vb-right">
+        <div class="vb-tabs">
+          ${state.boards.map(b => `
+            <button class="vb-tab ${b.id === board.id ? "active" : ""}" data-board-tab="${b.id}">${escapeHtml(b.name)}</button>
+          `).join("")}
+        </div>
+
+        <div class="vb-ribbon">
+          <div class="vb-ribbon-group">
+            ${tools.map(t => `
+              <button class="vb-btn ${state.tool === t.id ? "active" : ""}" data-tool="${t.id}">${t.label}</button>
+            `).join("")}
+          </div>
+          <div class="vb-ribbon-group">
+            <button class="vb-btn" id="zoom-out">−</button>
+            <button class="vb-btn" id="zoom-reset">${Math.round(cam.zoom * 100)}%</button>
+            <button class="vb-btn" id="zoom-in">+</button>
+          </div>
+        </div>
+
+        <div class="vb-canvas-wrap">
+          ${renderCanvasHTML()}
+
+          ${sel ? `
+            <div class="vb-inspector-float">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <strong>${sel.kind === "placement" ? escapeHtml(sel.item.title) : sel.kind === "note" ? "Board Sticky Note" : "Section Frame"}</strong>
+                <button class="vb-btn" style="padding:3px 7px; color:#991b1b;" id="ctx-delete">Remove</button>
+              </div>
+              ${sel.kind === "placement" ? `
+                <div style="font-size:11px; color:#6b5e50; margin-bottom:8px;">
+                  <div><strong>Shared:</strong> ${sel.item.tags.map(t => "#" + t).join(" ")}</div>
+                  <div><strong>This board:</strong> ${Math.round(sel.entity.w)}×${Math.round(sel.entity.h)} · ${Math.round(sel.entity.rotation || 0)}°</div>
+                </div>
+                <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                  <button class="vb-btn" id="ctx-crop">${sel.entity.cropped ? "Uncrop" : "Crop"}</button>
+                  <button class="vb-btn" id="ctx-note">Board Note</button>
+                  <button class="vb-btn" id="ctx-front">↑</button>
+                  <button class="vb-btn" id="ctx-back">↓</button>
+                </div>
+              ` : sel.kind === "note" ? `
+                <button class="vb-btn" id="ctx-promote">Promote Note to Library</button>
+              ` : `<div style="font-size:11px; color:#6b5e50;">Drag corners to resize this cluster.</div>`}
+            </div>
+          ` : ""}
+        </div>
+      </main>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 7. VARIANT C — WORKSTATION (SIDEBAR NAV + FILMSTRIP + DOCKED INSPECTOR)
+// ============================================================================
+function renderVariantC() {
+  const board = activeBoard();
+  const cam = activeCam();
+  const sel = getSelectedEntity();
+  const tools = [
+    { id: "select", label: "↖ Select" },
+    { id: "pan", label: "✋ Pan" },
+    { id: "section", label: "▢ Section" },
+    { id: "note", label: "📝 Note" },
+    { id: "arrow", label: "↗ Arrow" },
+    { id: "pen", label: "✎ Pen" },
+  ];
+
+  return `
+    <div class="variant-C">
+      <!-- Left Navigation Sidebar -->
+      <aside class="vc-sidebar">
+        <div style="display:flex; align-items:center; justify-content:space-between; padding:2px 6px;">
+          <strong style="font-size:13.5px; letter-spacing:0.01em;">MOOD//DB</strong>
+          <button class="vc-btn" id="open-capture-btn">+ Add</button>
+        </div>
+
+        <div>
+          <div class="vc-nav-section-title">Library</div>
+          <button class="vc-nav-item ${state.vcMode === "library" ? "active" : ""}" data-vc-mode="library">
+            <span>▦ All Items</span><span class="vc-count">${state.library.length}</span>
+          </button>
+        </div>
+
+        <div>
+          <div class="vc-nav-section-title">Canvas Boards</div>
+          ${state.boards.map(b => `
+            <button class="vc-nav-item ${state.vcMode === "board" && b.id === board.id ? "active" : ""}" data-vc-board="${b.id}">
+              <span>◫ ${escapeHtml(b.name)}</span><span class="vc-count">${b.placements.length}</span>
+            </button>
+          `).join("")}
+        </div>
+
+        <div>
+          <div class="vc-nav-section-title">Tags</div>
+          ${allTags().filter(t => t !== "all").map(t => `
+            <button class="vc-nav-item ${state.activeTag === t ? "active" : ""}" data-tag="${t}">
+              <span># ${escapeHtml(t)}</span>
+            </button>
+          `).join("")}
+        </div>
+      </aside>
+
+      <!-- Center Stage -->
+      <div class="vc-main">
+        <div class="vc-topbar">
+          ${state.vcMode === "board" ? `
+            <div style="display:flex; align-items:center; gap:5px;">
+              ${tools.map(t => `
+                <button class="vc-btn ${state.tool === t.id ? "active" : ""}" data-tool="${t.id}">${t.label}</button>
+              `).join("")}
+            </div>
+            <div style="display:flex; align-items:center; gap:5px;">
+              <button class="vc-btn" id="zoom-out">−</button>
+              <button class="vc-btn" id="zoom-reset">${Math.round(cam.zoom * 100)}%</button>
+              <button class="vc-btn" id="zoom-in">+</button>
+            </div>
+          ` : `
+            <div style="display:flex; align-items:center; gap:10px; flex:1;">
+              <strong>Central Library</strong>
+              <input class="va-search" style="max-width:280px; padding:5px 10px;" id="lib-search" placeholder="Search items…" value="${escapeHtml(state.search)}" />
+              ${state.activeTag !== "all" ? `<button class="vc-btn" data-tag="all">Clear #${escapeHtml(state.activeTag)} ✕</button>` : ""}
+            </div>
+          `}
+        </div>
+
+        <div class="vc-stage">
+          ${state.vcMode === "board" ? `
+            <div style="flex:1; min-height:0; position:relative;">
+              ${renderCanvasHTML()}
+            </div>
+            <div class="vc-filmstrip ${state.vcFilmstripOpen ? "" : "collapsed"}">
+              <div style="display:flex; align-items:center; justify-content:space-between; font-size:11.5px;">
+                <span style="color:#9ca3af; font-weight:600;">Library Shelf — drag onto canvas or click to place</span>
+                <button class="vc-btn" style="padding:2px 8px; font-size:11px;" id="vc-toggle-filmstrip">${state.vcFilmstripOpen ? "Hide Shelf" : "Show Shelf"}</button>
+              </div>
+              ${state.vcFilmstripOpen ? `
+                <div class="vc-filmstrip-row">
+                  ${filteredLibrary().map(item => `
+                    <div class="vc-film-card" draggable="true" data-drag-item="${item.id}" data-add-item="${item.id}" title="Drag or click to add ${escapeHtml(item.title)}">
+                      <img src="${item.src}" alt="" />
+                    </div>
+                  `).join("")}
+                </div>
+              ` : ""}
+            </div>
+          ` : `
+            <div class="vc-library-full">
+              ${renderLibraryCardsHTML(filteredLibrary())}
+            </div>
+          `}
+        </div>
+      </div>
+
+      <!-- Right Docked Inspector -->
+      <aside class="vc-inspector">
+        <div style="font-weight:700; font-size:12.5px; color:#fff;">Inspector</div>
+        ${sel ? `
+          <div class="vc-prop-group">
+            <div class="vc-prop-label">${sel.kind === "placement" ? "Shared Library Item" : sel.kind === "note" ? "Board-Local Note" : "Section Frame"}</div>
+            ${sel.kind === "placement" ? `
+              <div style="font-weight:600; color:#fff;">${escapeHtml(sel.item.title)}</div>
+              <div style="color:#9ca3af; word-break:break-all;">${escapeHtml(sel.item.sourceUrl)}</div>
+              <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                ${sel.item.tags.map(t => `<span class="lib-card-tag">#${escapeHtml(t)}</span>`).join("")}
+              </div>
+              <div style="color:#818cf8; font-size:11px;">Used on ${boardsUsingItem(sel.item.id).length} board(s)</div>
+            ` : sel.kind === "note" ? `
+              <div style="color:#fde68a;">${escapeHtml(sel.entity.text)}</div>
+              <button class="vc-btn" id="ctx-promote">Promote to Library</button>
+            ` : `
+              <div style="color:#fff;">${escapeHtml(sel.entity.label)}</div>
+            `}
+          </div>
+
+          ${sel.kind === "placement" ? `
+            <div class="vc-prop-group">
+              <div class="vc-prop-label">Board-Local Placement</div>
+              <div style="color:#9ca3af;">Pos: ${Math.round(sel.entity.x)}, ${Math.round(sel.entity.y)} · Size: ${Math.round(sel.entity.w)}×${Math.round(sel.entity.h)}</div>
+              <div style="color:#9ca3af;">Rotation: ${Math.round(sel.entity.rotation || 0)}° · Layer: z${sel.entity.z}</div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px;">
+                <button class="vc-btn" id="ctx-crop">${sel.entity.cropped ? "Uncrop" : "Crop"}</button>
+                <button class="vc-btn" id="ctx-note">Edit Note</button>
+                <button class="vc-btn" id="ctx-front">↑ Front</button>
+                <button class="vc-btn" id="ctx-back">↓ Back</button>
+              </div>
+            </div>
+          ` : ""}
+
+          <button class="vc-btn" style="color:#fda4af; justify-content:center;" id="ctx-delete">Remove from Board</button>
+        ` : `
+          <div class="vc-prop-group">
+            <div class="vc-prop-label">Active Board</div>
+            <div style="font-weight:600; color:#fff;">${escapeHtml(board.name)}</div>
+            <div style="color:#9ca3af;">${board.placements.length} items · ${board.sections.length} sections · ${board.notes.length} notes · ${board.arrows.length} arrows</div>
+          </div>
+          <div class="vc-prop-group">
+            <div class="vc-prop-label">Quick Tips</div>
+            <div style="color:#9ca3af; line-height:1.45;">
+              • Drag items from the bottom shelf or drop image files directly onto the canvas.<br/>
+              • Press <strong>Ctrl+V</strong> to paste an image or URL.<br/>
+              • Select any item to inspect shared vs. board-local properties.
+            </div>
+          </div>
+        `}
+      </aside>
+    </div>
+  `;
+}
+
+// ============================================================================
+// 8. FLOATING PROTOTYPE SWITCHER + STATE INSPECTOR + CAPTURE MODAL
+// ============================================================================
+function renderOverlayHTML() {
+  const cur = VARIANTS.find(v => v.key === state.variant);
+  const board = activeBoard();
+  const stateSnapshot = {
+    variant: `${cur.key} (${cur.name})`,
+    activeBoard: board.name,
+    boardBackground: {
+      mode: board.bg.mode,
+      color: board.bg.color,
+      hasImage: Boolean(board.bg.imageSrc),
+      fit: board.bg.fit,
+      dim: board.bg.dim,
+      pattern: board.bg.pattern || "dot",
+    },
+    tool: state.tool,
+    inkColor: state.inkColor,
+    brushStyle: state.brushStyle,
+    libraryCount: state.library.length,
+    boardStats: {
+      placements: board.placements.length,
+      sections: board.sections.length,
+      notes: board.notes.length,
+      decors: (board.decors || []).length,
+      arrows: board.arrows.length,
+      strokes: board.strokes.length,
+    },
+    selectedIds: state.selectedIds,
+    lastAction: state.lastAction,
+  };
+
+  return `
+    ${state.toast ? `<div class="toast">${escapeHtml(state.toast)}</div>` : ""}
+
+    ${state.captureModalOpen ? `
+      <div class="modal-backdrop" id="capture-backdrop">
+        <div class="modal-card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>Quick Capture to Library</strong>
+            <button class="va-btn" id="close-capture-btn">✕</button>
+          </div>
+          <div style="font-size:12px; color:#a1a1aa;">Simulate saving a web bookmark, image URL, or bookmarklet clip (also works by dragging files or pressing Ctrl+V anywhere).</div>
+          <input id="cap-title" placeholder="Title (e.g. Kyoto Teahouse Reference)" />
+          <input id="cap-url" placeholder="URL (optional, e.g. https://example.com/ref)" />
+          <input id="cap-tags" placeholder="Tags comma-separated (e.g. interior, warm)" />
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px;">
+            <button class="va-btn" id="cap-save-lib">Save to Library</button>
+            <button class="va-btn primary" id="cap-save-board">Save + Place on Board</button>
+          </div>
+        </div>
+      </div>
+    ` : ""}
+
+    ${state.showStateDrawer ? `
+      <pre class="proto-state-drawer">${escapeHtml(JSON.stringify(stateSnapshot, null, 2))}</pre>
+    ` : ""}
+
+    <div class="proto-switcher" role="region" aria-label="Prototype Variant Switcher">
+      <span class="proto-badge">PROTOTYPE</span>
+      <button class="proto-switcher-btn" id="proto-prev" title="Previous variant (←)">←</button>
+      <span class="proto-switcher-label">${cur.key} — ${cur.name}</span>
+      <button class="proto-switcher-btn" id="proto-next" title="Next variant (→)">→</button>
+      <button class="proto-state-toggle" id="proto-state-btn">${state.showStateDrawer ? "Hide State" : "State"}</button>
+    </div>
+  `;
+}
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+
+// ============================================================================
+// 9. RENDER & EVENT WIRING
+// ============================================================================
+function render() {
+  const app = document.getElementById("app");
+  let mainHTML = "";
+  if (state.variant === "A") mainHTML = renderVariantA();
+  else if (state.variant === "B") mainHTML = renderVariantB();
+  else mainHTML = renderVariantC();
+
+  // Preserve search focus & cursor if user is typing in search
+  const activeEl = document.activeElement;
+  const wasSearch = activeEl && activeEl.id === "lib-search";
+  const selStart = wasSearch ? activeEl.selectionStart : null;
+
+  app.innerHTML = mainHTML + renderOverlayHTML();
+  bindEvents();
+
+  if (wasSearch) {
+    const inp = document.getElementById("lib-search");
+    if (inp) { inp.focus(); if (selStart != null) inp.setSelectionRange(selStart, selStart); }
+  }
+}
+
+function bindEvents() {
+  // Switcher
+  document.getElementById("proto-prev")?.addEventListener("click", () => cycleVariant(-1));
+  document.getElementById("proto-next")?.addEventListener("click", () => cycleVariant(1));
+  document.getElementById("proto-state-btn")?.addEventListener("click", () => {
+    state.showStateDrawer = !state.showStateDrawer;
+    render();
+  });
+
+  // Board selectors
+  document.getElementById("board-select")?.addEventListener("change", (e) => {
+    state.activeBoardId = e.target.value;
+    state.selectedIds = [];
+    syncDefaultInkToBoard(activeBoard());
+    state.lastAction = `Switched to board "${activeBoard().name}"`;
+    render();
+  });
+  document.querySelectorAll("[data-board-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.activeBoardId = btn.dataset.boardTab;
+      state.selectedIds = [];
+      syncDefaultInkToBoard(activeBoard());
+      state.lastAction = `Switched to board "${activeBoard().name}"`;
+      render();
+    });
+  });
+  document.querySelectorAll("[data-vc-board]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.vcMode = "board";
+      state.activeBoardId = btn.dataset.vcBoard;
+      state.selectedIds = [];
+      syncDefaultInkToBoard(activeBoard());
+      state.lastAction = `Opened board "${activeBoard().name}"`;
+      render();
+    });
+  });
+  document.querySelectorAll("[data-vc-mode]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.vcMode = btn.dataset.vcMode;
+      state.lastAction = `Opened full-screen Library`;
+      render();
+    });
+  });
+
+  // Variant A drawer & background controls
+  document.getElementById("va-toggle-drawer")?.addEventListener("click", () => {
+    state.vaDrawerOpen = !state.vaDrawerOpen;
+    if (!state.vaDrawerOpen) state.vaDrawerExpanded = false;
+    if (state.vaDrawerOpen) state.vaBgMenuOpen = false;
+    render();
+  });
+  document.getElementById("va-close-drawer")?.addEventListener("click", () => {
+    state.vaDrawerOpen = false; state.vaDrawerExpanded = false; render();
+  });
+  document.getElementById("va-expand-drawer")?.addEventListener("click", () => {
+    state.vaDrawerExpanded = !state.vaDrawerExpanded; render();
+  });
+  document.getElementById("va-toggle-bg")?.addEventListener("click", () => {
+    state.vaBgMenuOpen = !state.vaBgMenuOpen;
+    if (state.vaBgMenuOpen) state.vaDrawerOpen = false;
+    render();
+  });
+  document.getElementById("va-close-bg")?.addEventListener("click", () => {
+    state.vaBgMenuOpen = false; render();
+  });
+  document.querySelectorAll("[data-bg-color]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const board = activeBoard();
+      const wasDark = isBoardDark(board);
+      board.bg.mode = "color";
+      board.bg.color = btn.dataset.bgColor;
+      adaptBoardInkForBg(board, wasDark);
+      state.lastAction = `Set "${board.name}" background color to ${board.bg.color}`;
+      render();
+    });
+  });
+  document.getElementById("va-bg-color-input")?.addEventListener("input", (e) => {
+    const board = activeBoard();
+    const wasDark = isBoardDark(board);
+    board.bg.mode = "color";
+    board.bg.color = e.target.value;
+    adaptBoardInkForBg(board, wasDark);
+    state.lastAction = `Set "${board.name}" background color to ${board.bg.color}`;
+    render();
+  });
+  document.querySelectorAll("[data-bg-image]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const item = findLibraryItem(btn.dataset.bgImage);
+      if (!item) return;
+      const board = activeBoard();
+      const wasDark = isBoardDark(board);
+      board.bg.mode = "image";
+      board.bg.imageSrc = item.src;
+      adaptBoardInkForBg(board, wasDark);
+      state.lastAction = `Set "${board.name}" background image to "${item.title}"`;
+      render();
+    });
+  });
+  document.getElementById("va-bg-file-input")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const board = activeBoard();
+      const wasDark = isBoardDark(board);
+      board.bg.mode = "image";
+      board.bg.imageSrc = reader.result;
+      adaptBoardInkForBg(board, wasDark);
+      state.lastAction = `Uploaded custom background image "${file.name}" for "${board.name}"`;
+      showToast(`Board background set to ${file.name}`);
+      render();
+    };
+    reader.readAsDataURL(file);
+  });
+  document.querySelectorAll("[data-bg-fit]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeBoard().bg.fit = btn.dataset.bgFit;
+      state.lastAction = `Set board background fit to ${btn.dataset.bgFit}`;
+      render();
+    });
+  });
+  document.getElementById("va-bg-dim")?.addEventListener("input", (e) => {
+    activeBoard().bg.dim = parseFloat(e.target.value);
+    render();
+  });
+  document.getElementById("va-bg-clear-img")?.addEventListener("click", () => {
+    const board = activeBoard();
+    const wasDark = isBoardDark(board);
+    board.bg.mode = "color";
+    board.bg.imageSrc = "";
+    adaptBoardInkForBg(board, wasDark);
+    state.lastAction = `Cleared background image on "${board.name}"`;
+    render();
+  });
+  document.querySelectorAll("[data-bg-pattern]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeBoard().bg.pattern = btn.dataset.bgPattern;
+      state.lastAction = `Set paper pattern to "${btn.dataset.bgPattern}"`;
+      render();
+    });
+  });
+  document.getElementById("va-toggle-decor")?.addEventListener("click", () => {
+    state.vaDecorMenuOpen = !state.vaDecorMenuOpen;
+    if (state.vaDecorMenuOpen) state.vaBgMenuOpen = false;
+    render();
+  });
+  document.getElementById("va-close-decor")?.addEventListener("click", () => {
+    state.vaDecorMenuOpen = false; render();
+  });
+  document.querySelectorAll("[data-add-decor]").forEach(btn => {
+    btn.addEventListener("click", () => addDecorToBoard(btn.dataset.addDecor));
+  });
+  document.querySelectorAll("[data-drag-decor]").forEach(el => {
+    el.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("text/x-mood-decor", el.dataset.dragDecor);
+      e.dataTransfer.effectAllowed = "copy";
+    });
+  });
+  const updatePtSize = (target, nextVal) => {
+    const val = Math.min(96, Math.max(8, Math.round(nextVal)));
+    if (Number.isNaN(val)) return;
+    const sel = getSelectedEntity();
+    if (!sel) return;
+    if (target === "note" && sel.kind === "note") {
+      sel.entity.fontSize = val;
+      state.lastAction = `Set note font size to ${val}pt`;
+      render();
+    } else if (target === "section" && sel.kind === "section") {
+      sel.entity.labelSize = val;
+      state.lastAction = `Set section label size to ${val}pt`;
+      render();
+    } else if (target === "caption" && sel.kind === "placement") {
+      sel.entity.captionSize = val;
+      state.lastAction = `Set Polaroid caption size to ${val}pt`;
+      render();
+    }
+  };
+  document.querySelectorAll("[data-pt-step]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.ptStep;
+      const delta = parseInt(btn.dataset.delta, 10);
+      const sel = getSelectedEntity();
+      if (!sel) return;
+      const cur = target === "note" ? (sel.entity.fontSize || 14)
+        : target === "section" ? (sel.entity.labelSize || 15)
+        : (sel.entity.captionSize || 14);
+      updatePtSize(target, cur + delta);
+    });
+  });
+  document.getElementById("ctx-note-pt")?.addEventListener("change", (e) => updatePtSize("note", parseInt(e.target.value, 10)));
+  document.getElementById("ctx-sec-pt")?.addEventListener("change", (e) => updatePtSize("section", parseInt(e.target.value, 10)));
+  document.getElementById("ctx-caption-pt")?.addEventListener("change", (e) => updatePtSize("caption", parseInt(e.target.value, 10)));
+  document.querySelectorAll("[data-decor-tab]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.vaDecorTab = btn.dataset.decorTab;
+      render();
+    });
+  });
+  document.querySelectorAll("[data-pick-arrow-style]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.arrowStyle = btn.dataset.pickArrowStyle;
+      state.lastAction = `Selected arrow style: ${state.arrowStyle}`;
+      render();
+    });
+  });
+  document.getElementById("ctx-caption-font")?.addEventListener("change", (e) => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "placement") {
+      sel.entity.captionFont = e.target.value;
+      state.lastAction = `Changed Polaroid caption font to ${e.target.value}`;
+      render();
+    }
+  });
+  document.getElementById("ctx-arrow-style")?.addEventListener("change", (e) => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "arrow") {
+      sel.entity.style = e.target.value;
+      state.lastAction = `Changed arrow style to ${e.target.value}`;
+      render();
+    }
+  });
+  document.getElementById("ctx-arrow-flip")?.addEventListener("click", () => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "arrow") {
+      sel.entity.flip = -(sel.entity.flip || 1);
+      state.lastAction = `Flipped arrow curve`;
+      render();
+    }
+  });
+  document.getElementById("ctx-arrow-brush")?.addEventListener("click", () => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "arrow") {
+      sel.entity.brush = sel.entity.brush === "marker" ? "pen" : "marker";
+      state.lastAction = `Changed arrow brush to ${sel.entity.brush}`;
+      render();
+    }
+  });
+  document.querySelectorAll("[data-arrow-color]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const sel = getSelectedEntity();
+      if (sel && sel.kind === "arrow") {
+        sel.entity.color = btn.dataset.arrowColor;
+        state.lastAction = `Changed arrow color to ${sel.entity.color}`;
+        render();
+      }
+    });
+  });
+  document.getElementById("ctx-sec-border")?.addEventListener("change", (e) => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "section") {
+      sel.entity.borderStyle = e.target.value;
+      state.lastAction = `Changed section border to ${e.target.value}`;
+      render();
+    }
+  });
+  document.getElementById("ctx-sec-label-style")?.addEventListener("change", (e) => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "section") {
+      sel.entity.labelStyle = e.target.value;
+      state.lastAction = `Changed section label look to ${e.target.value}`;
+      render();
+    }
+  });
+  document.getElementById("ctx-sec-font")?.addEventListener("change", (e) => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "section") {
+      sel.entity.labelFont = e.target.value;
+      state.lastAction = `Changed section heading font to ${e.target.value}`;
+      render();
+    }
+  });
+  document.querySelectorAll("[data-sec-color]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const sel = getSelectedEntity();
+      if (sel && sel.kind === "section") {
+        sel.entity.borderColor = btn.dataset.secColor;
+        sel.entity.labelColor = btn.dataset.secColor;
+        state.lastAction = `Changed section color to ${btn.dataset.secColor}`;
+        render();
+      }
+    });
+  });
+  document.getElementById("ctx-sec-rename")?.addEventListener("click", () => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "section") {
+      const val = window.prompt("Section heading:", sel.entity.label);
+      if (val !== null && val.trim()) { sel.entity.label = val.trim(); render(); }
+    }
+  });
+  document.querySelectorAll("[data-ink-color]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.inkColor = btn.dataset.inkColor;
+      state.lastAction = `Set ink color to ${state.inkColor}`;
+      render();
+    });
+  });
+  document.querySelectorAll("[data-brush]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.brushStyle = btn.dataset.brush;
+      state.lastAction = `Set brush to ${state.brushStyle}`;
+      render();
+    });
+  });
+  document.getElementById("ctx-frame")?.addEventListener("click", cycleFrame);
+  document.getElementById("ctx-note-font")?.addEventListener("change", (e) => {
+    const sel = getSelectedEntity();
+    if (sel && sel.kind === "note") {
+      sel.entity.font = e.target.value;
+      state.lastAction = `Changed note font to ${e.target.value}`;
+      render();
+    }
+  });
+  document.querySelectorAll("[data-note-size]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const sel = getSelectedEntity();
+      if (sel && sel.kind === "note") {
+        sel.entity.fontSize = parseInt(btn.dataset.noteSize, 10);
+        state.lastAction = `Changed note font size to ${sel.entity.fontSize}px`;
+        render();
+      }
+    });
+  });
+  document.querySelectorAll("[data-note-color]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const sel = getSelectedEntity();
+      if (sel && sel.kind === "note") {
+        sel.entity.textColor = btn.dataset.noteColor;
+        state.lastAction = `Changed note text color to ${sel.entity.textColor}`;
+        render();
+      }
+    });
+  });
+  document.querySelectorAll("[data-note-bg]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const sel = getSelectedEntity();
+      if (sel && sel.kind === "note") {
+        sel.entity.bgColor = btn.dataset.noteBg;
+        state.lastAction = `Changed note paper color to ${sel.entity.bgColor}`;
+        render();
+      }
+    });
+  });
+  document.querySelectorAll("[data-decor-color]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const sel = getSelectedEntity();
+      if (sel && sel.kind === "decor") {
+        sel.entity.color = btn.dataset.decorColor;
+        state.lastAction = `Changed decor color to ${sel.entity.color}`;
+        render();
+      }
+    });
+  });
+  document.getElementById("ctx-set-bg")?.addEventListener("click", () => {
+    const sel = getSelectedEntity();
+    if (!sel || sel.kind !== "placement") return;
+    const board = activeBoard();
+    const wasDark = isBoardDark(board);
+    board.bg.mode = "image";
+    board.bg.imageSrc = sel.item.src;
+    adaptBoardInkForBg(board, wasDark);
+    state.lastAction = `Set "${sel.item.title}" as "${board.name}" background`;
+    showToast(`Set "${sel.item.title}" as board background`);
+    render();
+  });
+
+  // Variant C filmstrip toggle
+  document.getElementById("vc-toggle-filmstrip")?.addEventListener("click", () => {
+    state.vcFilmstripOpen = !state.vcFilmstripOpen; render();
+  });
+
+  // Tools
+  document.querySelectorAll("[data-tool]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.tool = btn.dataset.tool;
+      state.vaDecorMenuOpen = false;
+      state.lastAction = `Selected tool: ${state.tool}`;
+      render();
+    });
+  });
+
+  // Zoom
+  document.getElementById("zoom-in")?.addEventListener("click", () => zoomBy(1.15));
+  document.getElementById("zoom-out")?.addEventListener("click", () => zoomBy(0.87));
+  document.getElementById("zoom-reset")?.addEventListener("click", resetCamera);
+
+  // Context actions
+  document.getElementById("ctx-crop")?.addEventListener("click", toggleCrop);
+  document.getElementById("ctx-note")?.addEventListener("click", editBoardNote);
+  document.getElementById("ctx-front")?.addEventListener("click", () => bringForward(1));
+  document.getElementById("ctx-back")?.addEventListener("click", () => bringForward(-1));
+  document.getElementById("ctx-delete")?.addEventListener("click", deleteSelectedFromBoard);
+  document.getElementById("ctx-promote")?.addEventListener("click", promoteNoteToLibrary);
+
+  // Search & tags
+  document.getElementById("lib-search")?.addEventListener("input", (e) => {
+    state.search = e.target.value;
+    render();
+  });
+  document.querySelectorAll("[data-tag]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.activeTag = btn.dataset.tag;
+      render();
+    });
+  });
+
+  // Library quick add + drag
+  document.querySelectorAll("[data-add-item]").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.variant === "C" && state.vcMode !== "board") state.vcMode = "board";
+      addItemToBoard(btn.dataset.addItem);
+    });
+  });
+  document.querySelectorAll("[data-drag-item]").forEach(el => {
+    el.addEventListener("dragstart", (e) => {
+      e.dataTransfer.setData("text/x-mood-item", el.dataset.dragItem);
+    });
+  });
+
+  // Capture modal
+  document.getElementById("open-capture-btn")?.addEventListener("click", () => {
+    state.captureModalOpen = true; render();
+  });
+  document.getElementById("close-capture-btn")?.addEventListener("click", () => {
+    state.captureModalOpen = false; render();
+  });
+  document.getElementById("capture-backdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "capture-backdrop") { state.captureModalOpen = false; render(); }
+  });
+  const handleCapture = (placeOnBoard) => {
+    const title = document.getElementById("cap-title")?.value.trim() || "Saved Web Reference";
+    const url = document.getElementById("cap-url")?.value.trim() || "https://example.com/inspiration";
+    const tagsRaw = document.getElementById("cap-tags")?.value || "";
+    const tags = tagsRaw.split(",").map(s => s.trim()).filter(Boolean);
+    state.captureModalOpen = false;
+    captureNewItem(
+      { type: "bookmark", title, src: ART.webThumb, sourceUrl: url, tags: tags.length ? tags : ["web"] },
+      placeOnBoard ? { x: 260, y: 200 } : null
+    );
+  };
+  document.getElementById("cap-save-lib")?.addEventListener("click", () => handleCapture(false));
+  document.getElementById("cap-save-board")?.addEventListener("click", () => handleCapture(true));
+
+  // Canvas pointer & drag-drop interactions
+  bindCanvasInteractions();
+}
+
+function bindCanvasInteractions() {
+  const vp = document.getElementById("canvas-viewport");
+  if (!vp) return;
+
+  const toWorld = (clientX, clientY) => {
+    const rect = vp.getBoundingClientRect();
+    const cam = activeCam();
+    return {
+      x: (clientX - rect.left - cam.x) / cam.zoom,
+      y: (clientY - rect.top - cam.y) / cam.zoom,
+    };
+  };
+
+  // Wheel zoom
+  vp.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const cam = activeCam();
+    const rect = vp.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.08 : 0.92;
+    const nextZoom = Math.min(2.4, Math.max(0.35, cam.zoom * factor));
+    cam.x = mx - (mx - cam.x) * (nextZoom / cam.zoom);
+    cam.y = my - (my - cam.y) * (nextZoom / cam.zoom);
+    cam.zoom = +nextZoom.toFixed(3);
+    render();
+  }, { passive: false });
+
+  // Drag & Drop from Library, Decor Popover, OR Desktop Files
+  vp.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    if (Array.from(e.dataTransfer.types || []).includes("text/x-mood-decor")) {
+      vp.classList.add("drop-decor-active");
+    } else {
+      vp.classList.add("drop-active");
+    }
+  });
+  vp.addEventListener("dragleave", () => {
+    vp.classList.remove("drop-active");
+    vp.classList.remove("drop-decor-active");
+  });
+  vp.addEventListener("drop", (e) => {
+    e.preventDefault();
+    vp.classList.remove("drop-active");
+    vp.classList.remove("drop-decor-active");
+    const pt = toWorld(e.clientX, e.clientY);
+    const decorKind = e.dataTransfer.getData("text/x-mood-decor");
+    if (decorKind) {
+      addDecorToBoard(decorKind, pt.x, pt.y);
+      return;
+    }
+    const libId = e.dataTransfer.getData("text/x-mood-item");
+    if (libId) {
+      addItemToBoard(libId, pt.x, pt.y);
+      return;
+    }
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        captureNewItem({ type: "image", title: file.name, src: reader.result, sourceUrl: "local://assets/" + file.name, tags: ["dropped"] }, pt);
+      };
+      reader.readAsDataURL(file);
+    }
+  });
+
+  // Double-click to edit sticky notes, section labels, or Polaroid captions
+  vp.addEventListener("dblclick", (e) => {
+    const polEl = e.target.closest("[data-polaroid-caption]");
+    if (polEl) {
+      const p = activeBoard().placements.find(x => x.id === polEl.dataset.polaroidCaption);
+      if (p) {
+        const val = window.prompt("Write on the Polaroid:", p.boardNote || "");
+        if (val !== null) {
+          p.boardNote = val;
+          state.lastAction = `Updated Polaroid caption`;
+          render();
+        }
+      }
+      return;
+    }
+    const labelEl = e.target.closest("[data-section-label]");
+    if (labelEl) {
+      const s = activeBoard().sections.find(x => x.id === labelEl.dataset.sectionLabel);
+      if (s) {
+        const val = window.prompt("Section label:", s.label);
+        if (val !== null && val.trim()) { s.label = val.trim(); render(); }
+      }
+      return;
+    }
+    const noteEl = e.target.closest('[data-entity-kind="note"]');
+    if (noteEl) {
+      const n = activeBoard().notes.find(x => x.id === noteEl.dataset.id);
+      if (n) {
+        const val = window.prompt("Edit board note:", n.text);
+        if (val !== null) { n.text = val; render(); }
+      }
+    }
+  });
+
+  // Pointer down: pan, drag, resize, rotate, arrow endpoints, draw arrow/pen/section/note
+  vp.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    const board = activeBoard();
+    const cam = activeCam();
+    const startPt = toWorld(e.clientX, e.clientY);
+
+    // 0. Arrow endpoint handle dragging
+    const arrowEndEl = e.target.closest("[data-arrow-end]");
+    if (arrowEndEl) {
+      e.stopPropagation();
+      const arrow = board.arrows.find(x => x.id === arrowEndEl.dataset.arrowId);
+      if (!arrow) return;
+      const which = arrowEndEl.dataset.arrowEnd;
+      const onMove = (ev) => {
+        const w = toWorld(ev.clientX, ev.clientY);
+        if (which === "start") { arrow.x1 = Math.round(w.x); arrow.y1 = Math.round(w.y); }
+        else { arrow.x2 = Math.round(w.x); arrow.y2 = Math.round(w.y); }
+        render();
+      };
+      const onUp = () => {
+        state.lastAction = `Adjusted arrow ${which} point`;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        render();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // 1. Rotate handle (placements, notes, decor)
+    const rotEl = e.target.closest("[data-rotate-id]");
+    if (rotEl) {
+      e.stopPropagation();
+      const rKind = rotEl.dataset.rotateKind || "placement";
+      const rList = rKind === "placement" ? board.placements : rKind === "note" ? board.notes : (board.decors || []);
+      const p = rList.find(x => x.id === rotEl.dataset.rotateId);
+      if (!p) return;
+      const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
+      const onMove = (ev) => {
+        const w = toWorld(ev.clientX, ev.clientY);
+        p.rotation = Math.round(Math.atan2(w.y - cy, w.x - cx) * 180 / Math.PI + 90);
+        render();
+      };
+      const onUp = () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // 2. Resize handle (placements, notes, sections, decor)
+    const resEl = e.target.closest("[data-resize-kind]");
+    if (resEl) {
+      e.stopPropagation();
+      const kind = resEl.dataset.resizeKind;
+      const list = kind === "placement" ? board.placements : kind === "note" ? board.notes : kind === "decor" ? (board.decors || []) : board.sections;
+      const ent = list.find(x => x.id === resEl.dataset.id);
+      if (!ent) return;
+      const origW = ent.w, origH = ent.h;
+      const onMove = (ev) => {
+        const w = toWorld(ev.clientX, ev.clientY);
+        ent.w = Math.max(36, Math.round(origW + (w.x - startPt.x)));
+        ent.h = Math.max(24, Math.round(origH + (w.y - startPt.y)));
+        render();
+      };
+      const onUp = () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // 3. Pan tool OR middle click
+    if (state.tool === "pan" || e.button === 1) {
+      vp.classList.add("panning");
+      const sx = e.clientX, sy = e.clientY, cx = cam.x, cy = cam.y;
+      const onMove = (ev) => {
+        cam.x = cx + (ev.clientX - sx);
+        cam.y = cy + (ev.clientY - sy);
+        const worldEl = document.getElementById("canvas-world");
+        if (worldEl) worldEl.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom})`;
+      };
+      const onUp = () => {
+        vp.classList.remove("panning");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // 4. Note creation tool
+    if (state.tool === "note") {
+      const maxZ = Math.max(1, ...board.placements.map(p => p.z), ...board.notes.map(n => n.z), ...(board.decors || []).map(d => d.z));
+      const note = { id: uid("n"), x: Math.round(startPt.x - 110), y: Math.round(startPt.y - 55), w: 225, h: 120, text: "New journal note (double-click to edit)", z: maxZ + 1, font: "hand", textColor: "#3b2618", bgColor: "#fef3c7", fontSize: 15, rotation: -1 };
+      board.notes.push(note);
+      state.selectedIds = [note.id];
+      state.tool = "select";
+      state.lastAction = `Created journal note`;
+      render();
+      return;
+    }
+
+    // 5. Section creation tool
+    if (state.tool === "section") {
+      const defaultInk = isBoardDark(board) ? LIGHT_INK : DARK_INK;
+      const sec = { id: uid("s"), label: "New Section", x: Math.round(startPt.x), y: Math.round(startPt.y), w: 120, h: 90, borderStyle: "sketch", borderColor: state.inkColor, labelStyle: "tape", labelFont: "hand", labelSize: 15, labelColor: defaultInk };
+      board.sections.push(sec);
+      state.selectedIds = [sec.id];
+      const onMove = (ev) => {
+        const w = toWorld(ev.clientX, ev.clientY);
+        sec.w = Math.max(120, Math.round(w.x - startPt.x));
+        sec.h = Math.max(90, Math.round(w.y - startPt.y));
+        render();
+      };
+      const onUp = () => {
+        state.tool = "select";
+        state.lastAction = `Created labeled section`;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        render();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // 6. Hand-drawn Arrow tool
+    if (state.tool === "arrow") {
+      const arrow = { id: uid("a"), x1: Math.round(startPt.x), y1: Math.round(startPt.y), x2: Math.round(startPt.x), y2: Math.round(startPt.y), color: state.inkColor, brush: state.brushStyle, style: state.arrowStyle, flip: 1 };
+      board.arrows.push(arrow);
+      state.selectedIds = [arrow.id];
+      const onMove = (ev) => {
+        const w = toWorld(ev.clientX, ev.clientY);
+        arrow.x2 = Math.round(w.x); arrow.y2 = Math.round(w.y);
+        render();
+      };
+      const onUp = () => {
+        state.tool = "select";
+        state.lastAction = `Drew ${arrow.style} arrow (${arrow.color})`;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        render();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // 7. Freehand pen tool
+    if (state.tool === "pen") {
+      const stroke = { id: uid("k"), color: state.inkColor, brush: state.brushStyle, points: [[Math.round(startPt.x), Math.round(startPt.y)]] };
+      board.strokes.push(stroke);
+      const onMove = (ev) => {
+        const w = toWorld(ev.clientX, ev.clientY);
+        stroke.points.push([Math.round(w.x), Math.round(w.y)]);
+        render();
+      };
+      const onUp = () => {
+        state.lastAction = `Added ${stroke.brush} sketch stroke (${stroke.color})`;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        render();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // 8. Select / Drag entity (placements, notes, sections, decor, AND arrows!)
+    const entEl = e.target.closest("[data-entity-kind]");
+    if (entEl) {
+      const id = entEl.dataset.id;
+      if (e.shiftKey) {
+        state.selectedIds = state.selectedIds.includes(id)
+          ? state.selectedIds.filter(x => x !== id)
+          : [...state.selectedIds, id];
+      } else if (!state.selectedIds.includes(id)) {
+        state.selectedIds = [id];
+      }
+      render();
+
+      // Snapshot starting positions of all selected entities
+      const allBoxEntities = [...board.placements, ...board.notes, ...board.sections, ...(board.decors || [])];
+      const movingBoxes = allBoxEntities.filter(x => state.selectedIds.includes(x.id)).map(x => ({ ref: x, ox: x.x, oy: x.y }));
+      const movingArrows = (board.arrows || []).filter(a => state.selectedIds.includes(a.id)).map(a => ({ ref: a, ox1: a.x1, oy1: a.y1, ox2: a.x2, oy2: a.y2 }));
+      let moved = false;
+      const onMove = (ev) => {
+        const w = toWorld(ev.clientX, ev.clientY);
+        const dx = w.x - startPt.x, dy = w.y - startPt.y;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+        movingBoxes.forEach(m => { m.ref.x = Math.round(m.ox + dx); m.ref.y = Math.round(m.oy + dy); });
+        movingArrows.forEach(m => {
+          m.ref.x1 = Math.round(m.ox1 + dx); m.ref.y1 = Math.round(m.oy1 + dy);
+          m.ref.x2 = Math.round(m.ox2 + dx); m.ref.y2 = Math.round(m.oy2 + dy);
+        });
+        render();
+      };
+      const onUp = () => {
+        if (moved) state.lastAction = `Moved ${movingBoxes.length + movingArrows.length} element(s) on "${board.name}"`;
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        render();
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      return;
+    }
+
+    // 9. Empty canvas click → clear selection & drag to pan smoothly
+    state.selectedIds = [];
+    render();
+    const sx = e.clientX, sy = e.clientY, cx = cam.x, cy = cam.y;
+    const onMove = (ev) => {
+      cam.x = cx + (ev.clientX - sx);
+      cam.y = cy + (ev.clientY - sy);
+      const worldEl = document.getElementById("canvas-world");
+      if (worldEl) worldEl.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.zoom})`;
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  });
+}
+
+// ============================================================================
+// 10. GLOBAL KEYBOARD (← / → variant switcher, Delete) & CLIPBOARD PASTE
+// ============================================================================
+function cycleVariant(dir) {
+  const idx = VARIANTS.findIndex(v => v.key === state.variant);
+  const next = VARIANTS[(idx + dir + VARIANTS.length) % VARIANTS.length];
+  setVariant(next.key);
+}
+
+window.addEventListener("keydown", (e) => {
+  const tag = document.activeElement?.tagName;
+  const isTyping = tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable;
+  if (isTyping) return;
+
+  if (e.key === "ArrowLeft") { e.preventDefault(); cycleVariant(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); cycleVariant(1); }
+  else if (e.key === "Delete" || e.key === "Backspace") {
+    if (state.selectedIds.length) { e.preventDefault(); deleteSelectedFromBoard(); }
+  }
+});
+
+window.addEventListener("paste", (e) => {
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA") return;
+  const items = e.clipboardData?.items || [];
+  for (const item of items) {
+    if (item.type.startsWith("image/")) {
+      const file = item.getAsFile();
+      const reader = new FileReader();
+      reader.onload = () => {
+        captureNewItem({ type: "image", title: "Pasted Image", src: reader.result, sourceUrl: "local://assets/pasted.png", tags: ["pasted"] }, { x: 260, y: 180 });
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+  }
+  const text = e.clipboardData?.getData("text/plain")?.trim();
+  if (text) {
+    if (/^https?:\/\//i.test(text)) {
+      captureNewItem({ type: "bookmark", title: text.replace(/^https?:\/\//, "").slice(0, 36), src: ART.webThumb, sourceUrl: text, tags: ["link"] }, { x: 260, y: 180 });
+    } else {
+      const board = activeBoard();
+      const maxZ = Math.max(1, ...board.placements.map(p => p.z), ...board.notes.map(n => n.z));
+      board.notes.push({ id: uid("n"), x: 240, y: 180, w: 220, h: 120, text, z: maxZ + 1 });
+      state.lastAction = "Pasted text as board-local note";
+      showToast("Pasted text as board note");
+      render();
+    }
+  }
+});
+
+render();
+</script>
+</body>
+</html>
