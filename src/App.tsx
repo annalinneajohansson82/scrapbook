@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { LibraryItem, NotePayload } from "../shared/schemas";
+import type { LibraryItem, NotePayload, SectionPayload } from "../shared/schemas";
+import { defaultInkForBoard } from "../shared/domain/inkAdaptation";
 import { DARK_INK, DEFAULT_PAGE_BACKGROUND } from "../shared/tokens";
 import { defaultApiClient, type ApiClient } from "./api/client";
 import { BoardCanvas } from "./components/canvas/BoardCanvas";
@@ -10,8 +11,17 @@ import {
   NotesLayer,
   type NoteBoardElement,
 } from "./components/canvas/NoteNode";
+import {
+  DEFAULT_SECTION_HEIGHT,
+  DEFAULT_SECTION_WIDTH,
+  MIN_SECTION_HEIGHT,
+  MIN_SECTION_WIDTH,
+  SectionsLayer,
+  type SectionBoardElement,
+} from "./components/canvas/SectionNode";
 import { ContextBar } from "./components/chrome/ContextBar";
 import { LeftToolbar, type CanvasTool } from "./components/chrome/LeftToolbar";
+import { SectionContextControls } from "./components/chrome/SectionContextControls";
 import { TopBar } from "./components/chrome/TopBar";
 import { ZoomControls } from "./components/chrome/ZoomControls";
 import { LibraryDrawer } from "./components/library/LibraryDrawer";
@@ -19,16 +29,24 @@ import { useBoardData } from "./state/useBoardData";
 import { useCanvasCamera } from "./state/useCanvasCamera";
 import { usePointerDragToCanvas } from "./state/pointerDrag";
 import { useSelection } from "./state/useSelection";
-import { computeDefaultCardSize, getViewportCenterWorld, type Point } from "./utils/coords";
+import {
+  computeDefaultCardSize,
+  getViewportCenterWorld,
+  screenToWorld,
+  type Point,
+  type Rect,
+} from "./utils/coords";
 import "./styles/tokens.css";
 import "./styles/canvas.css";
 import "./styles/frames.css";
 import "./styles/library.css";
 import "./styles/notes.css";
+import "./styles/sections.css";
 
-const ENABLED_TOOLS: CanvasTool[] = ["select", "pan", "note"];
+const ENABLED_TOOLS: CanvasTool[] = ["select", "pan", "section", "note"];
 const DEFAULT_NOTE_WIDTH = 220;
 const DEFAULT_NOTE_HEIGHT = 130;
+const SECTION_DRAG_THRESHOLD = 24;
 
 export interface AppProps {
   api?: ApiClient;
@@ -73,6 +91,8 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const [activeTool, setActiveTool] = useState<CanvasTool>("select");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
+  const [sectionDraftRect, setSectionDraftRect] = useState<Rect | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryExpanded, setLibraryExpanded] = useState(false);
   const [libraryCount, setLibraryCount] = useState(0);
@@ -138,6 +158,7 @@ export function App({ api = defaultApiClient }: AppProps) {
   const handleSelectBoard = useCallback(
     async (boardId: string) => {
       setEditingNoteId(null);
+      setEditingSectionId(null);
       clearSelection();
       await selectBoard(boardId);
     },
@@ -147,6 +168,7 @@ export function App({ api = defaultApiClient }: AppProps) {
   const handleCreateBoard = useCallback(
     async (name: string) => {
       setEditingNoteId(null);
+      setEditingSectionId(null);
       clearSelection();
       await createBoard(name);
     },
@@ -156,6 +178,7 @@ export function App({ api = defaultApiClient }: AppProps) {
   const handleDeleteBoard = useCallback(
     async (boardId: string) => {
       setEditingNoteId(null);
+      setEditingSectionId(null);
       clearSelection();
       await deleteBoard(boardId);
     },
@@ -201,6 +224,11 @@ export function App({ api = defaultApiClient }: AppProps) {
     [elements],
   );
 
+  const sectionElements = useMemo(
+    () => elements.filter((el): el is SectionBoardElement => el.kind === "section"),
+    [elements],
+  );
+
   const selectedPlacements = useMemo(() => {
     const idSet = new Set(selectedPlacementIds);
     return placements.filter((p) => idSet.has(p.id));
@@ -213,36 +241,99 @@ export function App({ api = defaultApiClient }: AppProps) {
 
   const handleClearSelection = useCallback(() => {
     setEditingNoteId(null);
+    setEditingSectionId(null);
     clearSelection();
   }, [clearSelection]);
 
   const handleCanvasToolPointerDown = useCallback(
     (tool: CanvasTool, worldPoint: Point) => {
-      if (tool !== "note") return;
-      void (async () => {
-        const created = await createElement({
-          kind: "note",
-          payload: {
-            x: Math.round(worldPoint.x - DEFAULT_NOTE_WIDTH / 2),
-            y: Math.round(worldPoint.y - DEFAULT_NOTE_HEIGHT / 2),
-            w: DEFAULT_NOTE_WIDTH,
-            h: DEFAULT_NOTE_HEIGHT,
-            rotation: 0,
-            text: "",
-            font: "hand",
-            fontSizePt: 20,
-            textColor: DARK_INK,
-            bgColor: "#fef3c7",
-          },
-        });
-        if (created) {
-          selectOnly("note", created.id);
-          setEditingNoteId(created.id);
-          setActiveTool("select");
+      if (tool === "note") {
+        void (async () => {
+          const created = await createElement({
+            kind: "note",
+            payload: {
+              x: Math.round(worldPoint.x - DEFAULT_NOTE_WIDTH / 2),
+              y: Math.round(worldPoint.y - DEFAULT_NOTE_HEIGHT / 2),
+              w: DEFAULT_NOTE_WIDTH,
+              h: DEFAULT_NOTE_HEIGHT,
+              rotation: 0,
+              text: "",
+              font: "hand",
+              fontSizePt: 20,
+              textColor: DARK_INK,
+              bgColor: "#fef3c7",
+            },
+          });
+          if (created) {
+            selectOnly("note", created.id);
+            setEditingNoteId(created.id);
+            setActiveTool("select");
+          }
+        })();
+        return;
+      }
+
+      if (tool === "section") {
+        const rect =
+          viewportRef.current?.getBoundingClientRect() ??
+          ({ left: 0, top: 0, width: 1200, height: 800 } as Pick<DOMRect, "left" | "top">);
+        const startWorld = worldPoint;
+        const currentCamera = camera;
+        const ink = defaultInkForBoard(pageBackground);
+        let latestRect: Rect = { x: startWorld.x, y: startWorld.y, w: 0, h: 0 };
+
+        function onMove(ev: PointerEvent) {
+          const curWorld = screenToWorld(ev.clientX, ev.clientY, rect, currentCamera);
+          latestRect = {
+            x: Math.min(startWorld.x, curWorld.x),
+            y: Math.min(startWorld.y, curWorld.y),
+            w: Math.abs(curWorld.x - startWorld.x),
+            h: Math.abs(curWorld.y - startWorld.y),
+          };
+          setSectionDraftRect(latestRect);
         }
-      })();
+
+        function onUp() {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onUp);
+          window.removeEventListener("pointercancel", onUp);
+          setSectionDraftRect(null);
+
+          const dragged =
+            latestRect.w >= SECTION_DRAG_THRESHOLD || latestRect.h >= SECTION_DRAG_THRESHOLD;
+          const payload: SectionPayload = {
+            x: dragged
+              ? Math.round(latestRect.x)
+              : Math.round(startWorld.x - DEFAULT_SECTION_WIDTH / 2),
+            y: dragged
+              ? Math.round(latestRect.y)
+              : Math.round(startWorld.y - DEFAULT_SECTION_HEIGHT / 2),
+            w: dragged ? Math.max(MIN_SECTION_WIDTH, Math.round(latestRect.w)) : DEFAULT_SECTION_WIDTH,
+            h: dragged ? Math.max(MIN_SECTION_HEIGHT, Math.round(latestRect.h)) : DEFAULT_SECTION_HEIGHT,
+            label: "Section",
+            borderStyle: "sketch",
+            borderColor: ink,
+            labelStyle: "tape",
+            labelFont: "hand",
+            labelSizePt: 16,
+            labelColor: ink,
+          };
+
+          void (async () => {
+            const created = await createElement({ kind: "section", payload });
+            if (created) {
+              selectOnly("section", created.id);
+              setActiveTool("select");
+            }
+          })();
+        }
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+        window.addEventListener("pointercancel", onUp);
+      }
     },
-    [createElement, selectOnly],
+    [camera, createElement, pageBackground, selectOnly],
   );
 
   const handlePreviewNote = useCallback(
@@ -259,6 +350,20 @@ export function App({ api = defaultApiClient }: AppProps) {
     [updateElement],
   );
 
+  const handlePreviewSection = useCallback(
+    (id: string, payloadPatch: Partial<SectionPayload>) => {
+      patchElementLocal(id, { payload: payloadPatch });
+    },
+    [patchElementLocal],
+  );
+
+  const handleCommitSection = useCallback(
+    async (id: string, payloadPatch: Partial<SectionPayload>) => {
+      await updateElement(id, { payload: payloadPatch });
+    },
+    [updateElement],
+  );
+
   const handleRemovePlacements = useCallback(
     async (ids: string[]) => {
       clearSelection();
@@ -270,6 +375,7 @@ export function App({ api = defaultApiClient }: AppProps) {
   const handleRemoveElements = useCallback(
     async (ids: string[]) => {
       setEditingNoteId(null);
+      setEditingSectionId(null);
       clearSelection();
       await deleteElements(ids);
     },
@@ -373,6 +479,19 @@ export function App({ api = defaultApiClient }: AppProps) {
             );
           }
 
+          if (items.length === 1 && items[0].kind === "section") {
+            const section = sectionElements.find((s) => s.id === items[0].id);
+            if (!section) return null;
+            return (
+              <SectionContextControls
+                section={section}
+                onUpdateSection={(id, patch) => void handleCommitSection(id, patch)}
+                onStartRename={(id) => setEditingSectionId(id)}
+                onRemoveSection={(id) => void handleRemoveElements([id])}
+              />
+            );
+          }
+
           if (items.length > 1) {
             return (
               <>
@@ -442,6 +561,22 @@ export function App({ api = defaultApiClient }: AppProps) {
           />
         )}
         onCanvasToolPointerDown={handleCanvasToolPointerDown}
+        sectionsLayer={
+          <SectionsLayer
+            sections={sectionElements}
+            draftRect={sectionDraftRect}
+            camera={camera}
+            activeTool={activeTool}
+            editingSectionId={editingSectionId}
+            isSelected={isSelected}
+            onSelectOnly={selectOnly}
+            onToggleSelect={toggleSelect}
+            onStartEdit={setEditingSectionId}
+            onStopEdit={() => setEditingSectionId(null)}
+            onPreviewSection={handlePreviewSection}
+            onCommitSection={handleCommitSection}
+          />
+        }
         notesLayer={
           <NotesLayer
             notes={noteElements}
