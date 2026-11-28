@@ -1,0 +1,55 @@
+import type { DatabaseSync } from "node:sqlite";
+import { Hono } from "hono";
+import { openDatabase } from "./db/connection";
+import { createBoardsRepo } from "./db/boardsRepo";
+import { LocalDiskMediaStore } from "./media/localMediaStore";
+import type { MediaStore } from "./media/mediaStore";
+import { defaultAuthMiddleware, type AuthMiddleware } from "./middleware/auth";
+import { createBoardsRouter } from "./routes/boards";
+import { createMediaRouter } from "./routes/media";
+
+export type Fetcher = typeof fetch;
+
+export interface CreateAppOptions {
+  dbPath: string;
+  mediaDir: string;
+  fetcher?: Fetcher;
+  authMiddleware?: AuthMiddleware;
+  mediaStore?: MediaStore;
+}
+
+export interface AppInstance {
+  app: Hono;
+  db: DatabaseSync;
+  mediaStore: MediaStore;
+  fetcher: Fetcher;
+  close: () => void;
+}
+
+export function createApp(options: CreateAppOptions): AppInstance {
+  const db = openDatabase(options.dbPath);
+  const mediaStore = options.mediaStore ?? new LocalDiskMediaStore(options.mediaDir);
+  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
+  const authMiddleware = options.authMiddleware ?? defaultAuthMiddleware;
+
+  const boardsRepo = createBoardsRepo(db);
+
+  const app = new Hono();
+
+  app.get("/health", (c) => c.json({ ok: true }));
+
+  app.use("/api/v1/*", authMiddleware);
+
+  app.route("/api/v1/boards", createBoardsRouter(boardsRepo));
+  app.route("/api/v1/media", createMediaRouter(mediaStore));
+
+  return {
+    app,
+    db,
+    mediaStore,
+    fetcher,
+    close() {
+      db.close();
+    },
+  };
+}
