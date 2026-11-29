@@ -1,9 +1,12 @@
 import type {
   Board,
   BoardElement,
+  BoardItemKind,
+  BoardSnap,
   CapturePayload,
   CreateBoardElementInput,
   CreateBoardInput,
+  CreateBoardSnapInput,
   CreatePlacementInput,
   InboxSyncResult,
   LibraryItem,
@@ -39,6 +42,7 @@ export interface BoardDetailResponse {
   board: Board;
   placements: PlacementWithItem[];
   elements: BoardElement[];
+  snaps: BoardSnap[];
 }
 
 export interface UpdateBoardResponse extends Board {
@@ -274,6 +278,31 @@ export function createApiClient(options?: ApiClientOptions) {
     async deleteElement(id: string): Promise<{ deleted: true; id: string }> {
       return requestJson<{ deleted: true; id: string }>(
         `/api/v1/elements/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async createSnap(boardId: string, input: CreateBoardSnapInput): Promise<BoardSnap> {
+      return requestJson<BoardSnap>(`/api/v1/boards/${encodeURIComponent(boardId)}/snaps`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+    },
+
+    async deleteSnap(id: string): Promise<{ deleted: true; id: string }> {
+      return requestJson<{ deleted: true; id: string }>(
+        `/api/v1/snaps/${encodeURIComponent(id)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async deleteSnapsForItem(
+      boardId: string,
+      kind: BoardItemKind,
+      itemId: string,
+    ): Promise<{ deletedCount: number }> {
+      return requestJson<{ deletedCount: number }>(
+        `/api/v1/boards/${encodeURIComponent(boardId)}/snaps/item/${encodeURIComponent(kind)}/${encodeURIComponent(itemId)}`,
         { method: "DELETE" },
       );
     },

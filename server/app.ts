@@ -6,6 +6,7 @@ import { createElementsRepo } from "./db/elementsRepo";
 import { createLibraryRepo } from "./db/libraryRepo";
 import { createPlacementsRepo } from "./db/placementsRepo";
 import { createSettingsRepo } from "./db/settingsRepo";
+import { createSnapsRepo } from "./db/snapsRepo";
 import { LocalDiskMediaStore } from "./media/localMediaStore";
 import type { MediaStore } from "./media/mediaStore";
 import { defaultAuthMiddleware, type AuthMiddleware } from "./middleware/auth";
@@ -21,6 +22,7 @@ import {
   createPlacementsRouter,
 } from "./routes/placements";
 import { createSettingsRouter } from "./routes/settings";
+import { createBoardSnapsRouter, createSnapsRouter } from "./routes/snaps";
 
 export type Fetcher = typeof fetch;
 
@@ -48,7 +50,8 @@ export function createApp(options: CreateAppOptions): AppInstance {
 
   const placementsRepo = createPlacementsRepo(db);
   const elementsRepo = createElementsRepo(db);
-  const boardsRepo = createBoardsRepo(db, placementsRepo, elementsRepo);
+  const snapsRepo = createSnapsRepo(db);
+  const boardsRepo = createBoardsRepo(db, placementsRepo, elementsRepo, snapsRepo);
   const libraryRepo = createLibraryRepo(db);
   const settingsRepo = createSettingsRepo(db);
 
@@ -60,9 +63,11 @@ export function createApp(options: CreateAppOptions): AppInstance {
 
   app.route("/api/v1/boards", createBoardPlacementsRouter(placementsRepo));
   app.route("/api/v1/boards", createBoardElementsRouter(elementsRepo));
+  app.route("/api/v1/boards", createBoardSnapsRouter(snapsRepo));
   app.route("/api/v1/boards", createBoardsRouter(boardsRepo, mediaStore));
   app.route("/api/v1/placements", createPlacementsRouter(placementsRepo));
   app.route("/api/v1/elements", createElementsRouter(elementsRepo, libraryRepo));
+  app.route("/api/v1/snaps", createSnapsRouter(snapsRepo));
   app.route(
     "/api/v1/library",
     createLibraryRouter({

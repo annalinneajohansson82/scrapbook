@@ -5,6 +5,7 @@ import {
   PageBackgroundSchema,
   type Board,
   type BoardElement,
+  type BoardSnap,
   type CreateBoardInput,
   type PageBackground,
   type PlacementWithItem,
@@ -17,6 +18,7 @@ import {
 import { DEFAULT_PAGE_BACKGROUND } from "../../shared/tokens";
 import { createElementsRepo, type ElementsRepo } from "./elementsRepo";
 import { createPlacementsRepo, type PlacementsRepo } from "./placementsRepo";
+import { createSnapsRepo, type SnapsRepo } from "./snapsRepo";
 
 interface BoardRow {
   id: string;
@@ -41,6 +43,7 @@ export interface BoardDetail {
   board: Board;
   placements: PlacementWithItem[];
   elements: BoardElement[];
+  snaps: BoardSnap[];
 }
 
 function parsePageBackground(raw: string): PageBackground {
@@ -84,9 +87,11 @@ export function createBoardsRepo(
   db: DatabaseSync,
   placementsRepo?: PlacementsRepo,
   elementsRepo?: ElementsRepo,
+  snapsRepo?: SnapsRepo,
 ) {
   const placements = placementsRepo ?? createPlacementsRepo(db);
   const elements = elementsRepo ?? createElementsRepo(db);
+  const snaps = snapsRepo ?? createSnapsRepo(db);
 
   return {
     listBoards(): Board[] {
@@ -134,6 +139,7 @@ export function createBoardsRepo(
         board,
         placements: joinedPlacements,
         elements: elementRows.map(mapElementRow),
+        snaps: snaps.listByBoardId(id),
       };
     },
 

@@ -1,6 +1,12 @@
 import { useCallback, useMemo, useState } from "react";
 
-export type SelectionEntityKind = "placement" | "note" | "section" | "arrow" | "decor";
+export type SelectionEntityKind =
+  | "placement"
+  | "note"
+  | "section"
+  | "arrow"
+  | "decor"
+  | "stroke";
 
 export interface SelectionItem {
   kind: SelectionEntityKind;

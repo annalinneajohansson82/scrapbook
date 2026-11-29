@@ -22,6 +22,7 @@ export interface PlacementNodeProps {
   onCancelEditCaption?: () => void;
   /** Extension hooks for Photo Frames, Polaroid Chin, Crop */
   extraClassName?: string;
+  snapCount?: number;
   renderFrameOverlay?: (placement: PlacementWithItem) => ReactNode;
   renderFooter?: (placement: PlacementWithItem) => ReactNode;
 }
@@ -45,6 +46,7 @@ export function PlacementNode({
   onCommitCaption,
   onCancelEditCaption,
   extraClassName,
+  snapCount = 0,
   renderFrameOverlay,
   renderFooter,
 }: PlacementNodeProps) {
@@ -115,6 +117,8 @@ export function PlacementNode({
       data-frame={placement.frame}
       data-cropped={placement.crop ? "true" : "false"}
       data-selected={selected ? "true" : "false"}
+      data-snapped={snapCount > 0 ? "true" : "false"}
+      data-snap-count={String(snapCount)}
       data-x={Math.round(placement.x)}
       data-y={Math.round(placement.y)}
       data-w={Math.round(placement.w)}

@@ -13,6 +13,12 @@ import type { Camera } from "../../utils/coords";
 
 export type ArrowBoardElement = Extract<BoardElement, { kind: "arrow" }>;
 
+export interface ArrowSnapInfo {
+  snapCount: number;
+  startTarget?: string;
+  endTarget?: string;
+}
+
 export interface ArrowLayerProps {
   arrows: ArrowBoardElement[];
   draftArrow: ArrowPayload | null;
@@ -23,6 +29,16 @@ export interface ArrowLayerProps {
   onToggleSelect: (kind: SelectionEntityKind, id: string) => void;
   onPreviewArrow: (id: string, patch: Partial<ArrowPayload>) => void;
   onCommitArrow: (id: string, patch: Partial<ArrowPayload>) => Promise<void>;
+  getArrowSnapInfo?: (id: string) => ArrowSnapInfo;
+  onCustomBodyPointerDown?: (
+    arrow: ArrowBoardElement,
+    e: ReactPointerEvent<SVGPathElement>,
+  ) => void;
+  onCustomEndpointPointerDown?: (
+    arrow: ArrowBoardElement,
+    endpoint: "start" | "end",
+    e: ReactPointerEvent<HTMLButtonElement>,
+  ) => void;
 }
 
 function ArrowSvgGroup({
@@ -31,6 +47,7 @@ function ArrowSvgGroup({
   selected,
   isDraft,
   interactive,
+  snapInfo,
   onPointerDownHit,
 }: {
   id?: string;
@@ -38,9 +55,11 @@ function ArrowSvgGroup({
   selected: boolean;
   isDraft?: boolean;
   interactive: boolean;
+  snapInfo?: ArrowSnapInfo;
   onPointerDownHit?: (e: ReactPointerEvent<SVGPathElement>) => void;
 }) {
   const geom = computeArrowGeometry(payload, SVG_WORLD_OFFSET);
+  const snapCount = snapInfo?.snapCount ?? 0;
 
   return (
     <g
@@ -49,6 +68,10 @@ function ArrowSvgGroup({
       data-element-id={id}
       data-element-kind={isDraft ? undefined : "arrow"}
       data-selected={selected ? "true" : "false"}
+      data-snapped={isDraft ? undefined : snapCount > 0 ? "true" : "false"}
+      data-snap-count={isDraft ? undefined : String(snapCount)}
+      data-start-snapped={snapInfo?.startTarget}
+      data-end-snapped={snapInfo?.endTarget}
       data-style={payload.style}
       data-flip={String(payload.flip)}
       data-brush={payload.brush}
@@ -144,6 +167,9 @@ export function ArrowLayer({
   onToggleSelect,
   onPreviewArrow,
   onCommitArrow,
+  getArrowSnapInfo,
+  onCustomBodyPointerDown,
+  onCustomEndpointPointerDown,
 }: ArrowLayerProps) {
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -272,7 +298,10 @@ export function ArrowLayer({
             payload={arrow.payload}
             selected={isSelected("arrow", arrow.id)}
             interactive={canInteract}
-            onPointerDownHit={(e) => handleBodyPointerDown(arrow, e)}
+            snapInfo={getArrowSnapInfo ? getArrowSnapInfo(arrow.id) : undefined}
+            onPointerDownHit={(e) =>
+              (onCustomBodyPointerDown ?? handleBodyPointerDown)(arrow, e)
+            }
           />
         ))}
         {draftArrow && (
@@ -291,7 +320,13 @@ export function ArrowLayer({
               left: `${selectedArrows[0].payload.x1}px`,
               top: `${selectedArrows[0].payload.y1}px`,
             }}
-            onPointerDown={(e) => handleEndpointPointerDown(selectedArrows[0], "start", e)}
+            onPointerDown={(e) =>
+              (onCustomEndpointPointerDown ?? handleEndpointPointerDown)(
+                selectedArrows[0],
+                "start",
+                e,
+              )
+            }
           />
           <button
             type="button"
@@ -302,7 +337,13 @@ export function ArrowLayer({
               left: `${selectedArrows[0].payload.x2}px`,
               top: `${selectedArrows[0].payload.y2}px`,
             }}
-            onPointerDown={(e) => handleEndpointPointerDown(selectedArrows[0], "end", e)}
+            onPointerDown={(e) =>
+              (onCustomEndpointPointerDown ?? handleEndpointPointerDown)(
+                selectedArrows[0],
+                "end",
+                e,
+              )
+            }
           />
         </>
       )}
