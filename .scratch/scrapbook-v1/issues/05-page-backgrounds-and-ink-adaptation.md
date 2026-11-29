@@ -4,13 +4,13 @@
 
 **Blocked by:** 03: Freeform Board Canvas & Library Placements
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **References:** Spec `.scratch/scrapbook-v1/spec.md`, GLOSSARY.md, prototype branch `prototype/junk-journal-ui`.
 
-- [ ] `PATCH /api/v1/boards/:id` persists per-board `PageBackground` (`mode`, `color`, `imageAssetKey`, `fit`, `dim`, `pattern`), and uploading a custom background image stores it via `MediaStore` using relative asset keys.
-- [ ] The `Background` popover lets the user pick curated light & dark swatches, choose a custom color, toggle `dot`/`lined`/`graph`/`none` paper patterns, pick a Library image or upload a local file, adjust `cover`/`tile` fit and `dim` (`0%`–`85%`), and remove the background image.
-- [ ] Selecting any image Placement and clicking `Set as BG` immediately sets it as that Board's background image.
-- [ ] Paper pattern contrast adapts automatically to light vs. dark page colors.
-- [ ] **Default Ink Adaptation:** Switching a Board's Page Background across the light/dark threshold (or setting/clearing a background image) automatically flips elements using default dark/light ink (Decor, Arrows, Strokes, Section borders/headings, transparent Notes) and the active drawing ink color, while preserving custom accent colors, and persists the updated colors.
-- [ ] Covered by HTTP seam tests and UI seam tests verifying persistence and light↔dark ink flipping.
+- [x] `PATCH /api/v1/boards/:id` persists per-board `PageBackground` (`mode`, `color`, `imageAssetKey`, `fit`, `dim`, `pattern`), and uploading a custom background image stores it via `MediaStore` using relative asset keys.
+- [x] The `Background` popover lets the user pick curated light & dark swatches, choose a custom color, toggle `dot`/`lined`/`graph`/`none` paper patterns, pick a Library image or upload a local file, adjust `cover`/`tile` fit and `dim` (`0%`–`85%`), and remove the background image.
+- [x] Selecting any image Placement and clicking `Set as BG` immediately sets it as that Board's background image.
+- [x] Paper pattern contrast adapts automatically to light vs. dark page colors.
+- [x] **Default Ink Adaptation:** Switching a Board's Page Background across the light/dark threshold (or setting/clearing a background image) automatically flips elements using default dark/light ink (Decor, Arrows, Strokes, Section borders/headings, transparent Notes) and the active drawing ink color, while preserving custom accent colors, and persists the updated colors.
+- [x] Covered by HTTP seam tests and UI seam tests verifying persistence and light↔dark ink flipping.

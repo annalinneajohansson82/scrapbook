@@ -1,6 +1,6 @@
 # Scrapbook v1 — Personal Local-First Digital Junk Journal & Moodboard
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Problem Statement
 

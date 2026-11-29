@@ -1,0 +1,283 @@
+/* Page Background Popover (Variant A floating chrome) */
+.va-bg-popover {
+  position: fixed;
+  top: 66px;
+  right: 16px;
+  width: 294px;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+  z-index: 65;
+  background: var(--va-popover-bg);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58);
+  color: var(--va-text);
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.va-bg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.va-bg-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.va-bg-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--va-text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.va-bg-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.va-bg-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.va-bg-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--va-text-muted);
+}
+
+.va-bg-swatches-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.va-bg-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+
+.va-bg-swatch:hover {
+  transform: scale(1.08);
+}
+
+.va-bg-swatch.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--va-accent);
+}
+
+.va-bg-custom-color-label {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--va-text-secondary);
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+
+.va-bg-custom-color-label:hover {
+  border-color: #fff;
+  color: #fff;
+}
+
+.va-bg-custom-color-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+
+.va-bg-seg-group {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.va-bg-seg-group.cols-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.va-bg-seg-btn {
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--va-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.va-bg-seg-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.va-bg-seg-btn.active {
+  background: var(--va-accent);
+  color: #fff;
+}
+
+.va-bg-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.va-bg-upload-btn {
+  flex: 1;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px dashed rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--va-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.va-bg-upload-btn:hover:not(:disabled) {
+  border-color: var(--va-accent);
+  background: rgba(99, 102, 241, 0.14);
+}
+
+.va-bg-upload-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.va-bg-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.va-bg-library-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  max-height: 126px;
+  overflow-y: auto;
+}
+
+.va-bg-library-thumb {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: #14161c;
+  padding: 0;
+  cursor: pointer;
+}
+
+.va-bg-library-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.va-bg-library-thumb:hover {
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.va-bg-library-thumb.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--va-accent);
+}
+
+.va-bg-empty-hint {
+  font-size: 11.5px;
+  color: var(--va-text-muted);
+  margin: 0;
+}
+
+.va-bg-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.va-bg-slider-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--va-text-secondary);
+}
+
+.va-bg-slider {
+  width: 100%;
+  accent-color: var(--va-accent);
+  cursor: pointer;
+}
+
+.va-bg-remove-btn {
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid rgba(253, 164, 175, 0.3);
+  background: rgba(244, 63, 94, 0.12);
+  color: var(--va-danger);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.va-bg-remove-btn:hover {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fecdd3;
+}

@@ -4,13 +4,13 @@
 
 **Blocked by:** 03: Freeform Board Canvas & Library Placements
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **References:** Spec `.scratch/scrapbook-v1/spec.md`, ADR-0002, prototype branch `prototype/junk-journal-ui`.
 
-- [ ] Placement persistence (`PATCH /api/v1/placements/:id`) stores non-destructive `crop`, `frame` (`none` | `polaroid` | `taped` | `torn`), `boardNote`, `captionFont` (8 font IDs), and `captionSizePt` (`8`–`96`), persisting across reloads without modifying the original media file or other Boards' Placements.
-- [ ] Selecting an image Placement lets the user toggle/adjust non-destructive crop and switch between `none`, `polaroid`, `taped`, and `torn` frames.
-- [ ] The `polaroid` frame renders the photo above a dedicated bottom white Polaroid chin; the caption renders strictly inside that white bottom margin (never overlapping the photo) using the selected font and `pt` size.
-- [ ] Double-clicking the Polaroid's bottom white chin (or clicking `Caption` in the floating bar) lets the user edit the caption in place, and the floating bar exposes the 8-font picker + `− | [n] pt | +` size stepper.
-- [ ] Non-Polaroid placements display optional board-local captions cleanly and never leak captions to other Boards using the same Library Item.
-- [ ] Covered by HTTP seam tests (crop/frame/caption persistence & cross-board isolation) and UI seam tests.
+- [x] Placement persistence (`PATCH /api/v1/placements/:id`) stores non-destructive `crop`, `frame` (`none` | `polaroid` | `taped` | `torn`), `boardNote`, `captionFont` (8 font IDs), and `captionSizePt` (`8`–`96`), persisting across reloads without modifying the original media file or other Boards' Placements.
+- [x] Selecting an image Placement lets the user toggle/adjust non-destructive crop and switch between `none`, `polaroid`, `taped`, and `torn` frames.
+- [x] The `polaroid` frame renders the photo above a dedicated bottom white Polaroid chin; the caption renders strictly inside that white bottom margin (never overlapping the photo) using the selected font and `pt` size.
+- [x] Double-clicking the Polaroid's bottom white chin (or clicking `Caption` in the floating bar) lets the user edit the caption in place, and the floating bar exposes the 8-font picker + `− | [n] pt | +` size stepper.
+- [x] Non-Polaroid placements display optional board-local captions cleanly and never leak captions to other Boards using the same Library Item.
+- [x] Covered by HTTP seam tests (crop/frame/caption persistence & cross-board isolation) and UI seam tests.

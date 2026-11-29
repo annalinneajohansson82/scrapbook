@@ -7,13 +7,13 @@
 
 **Blocked by:** 03: Freeform Board Canvas & Library Placements
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **References:** Spec `.scratch/scrapbook-v1/spec.md`, GLOSSARY.md, prototype branch `prototype/junk-journal-ui`.
 
-- [ ] `arrow`, `decor`, and `stroke` Board Elements persist cleanly via `/api/v1/boards/:id/elements` and `/api/v1/elements/:id` across reloads.
-- [ ] `Hand-Drawn Arrows` (`↗`) renders all 6 arrow styles as visual preview cards (matching the `Doodles & Lines` grid pattern) with contrast-adaptive preview wells, color picker, and `pen`/`marker` brush toggle.
-- [ ] Placed Arrows can be re-selected by clicking near the path, dragged by body to move, reshaped by dragging start/end endpoint handles, flipped (`⇄ Flip`), restyled, recolored, or deleted.
-- [ ] `Doodles & Lines` (`✦`) contains only the 8 Doodles (`sparkle`, `starCluster`, `heart`, `circle`, `flower`, `leafSprig`, `burst`, `spiral`) and 6 Lines (`swirl`, `zigzag`, `scallop`, `bracket`, `dottedLine`, `sketchRule`)—zero ephemera and zero arrows—and supports Pointer-Event drag-and-drop onto exact Board coordinates as well as click-to-place.
-- [ ] Freehand Pen (`✎`) draws and persists `pen`, `marker`, and `highlighter` Strokes in the chosen ink color.
-- [ ] Covered by HTTP seam tests and UI/Playwright tests verifying arrow re-selection/endpoint editing, decor drag-and-drop placement, and persistence.
+- [x] `arrow`, `decor`, and `stroke` Board Elements persist cleanly via `/api/v1/boards/:id/elements` and `/api/v1/elements/:id` across reloads.
+- [x] `Hand-Drawn Arrows` (`↗`) renders all 6 arrow styles as visual preview cards (matching the `Doodles & Lines` grid pattern) with contrast-adaptive preview wells, color picker, and `pen`/`marker` brush toggle.
+- [x] Placed Arrows can be re-selected by clicking near the path, dragged by body to move, reshaped by dragging start/end endpoint handles, flipped (`⇄ Flip`), restyled, recolored, or deleted.
+- [x] `Doodles & Lines` (`✦`) contains only the 8 Doodles (`sparkle`, `starCluster`, `heart`, `circle`, `flower`, `leafSprig`, `burst`, `spiral`) and 6 Lines (`swirl`, `zigzag`, `scallop`, `bracket`, `dottedLine`, `sketchRule`)—zero ephemera and zero arrows—and supports Pointer-Event drag-and-drop onto exact Board coordinates as well as click-to-place.
+- [x] Freehand Pen (`✎`) draws and persists `pen`, `marker`, and `highlighter` Strokes in the chosen ink color.
+- [x] Covered by HTTP seam tests and UI/Playwright tests verifying arrow re-selection/endpoint editing, decor drag-and-drop placement, and persistence.
