@@ -59,6 +59,7 @@ export function DecorGraphic({ kind, color, className }: DecorGraphicProps) {
 export interface DecorNodeProps {
   decor: DecorBoardElement;
   selected: boolean;
+  snapCount?: number;
   onPointerDownMove: (decor: DecorBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
   onPointerDownResize: (decor: DecorBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
   onPointerDownRotate: (decor: DecorBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
@@ -67,6 +68,7 @@ export interface DecorNodeProps {
 export function DecorNode({
   decor,
   selected,
+  snapCount = 0,
   onPointerDownMove,
   onPointerDownResize,
   onPointerDownRotate,
@@ -83,6 +85,8 @@ export function DecorNode({
       data-element-kind="decor"
       data-decor-kind={payload.kind}
       data-selected={selected ? "true" : "false"}
+      data-snapped={snapCount > 0 ? "true" : "false"}
+      data-snap-count={String(snapCount)}
       data-color={payload.color}
       data-x={String(Math.round(payload.x))}
       data-y={String(Math.round(payload.y))}
@@ -142,6 +146,10 @@ export interface DecorsLayerProps {
   onToggleSelect: (kind: SelectionEntityKind, id: string) => void;
   onPreviewDecor: (id: string, patch: Partial<DecorPayload>) => void;
   onCommitDecor: (id: string, patch: Partial<DecorPayload>) => Promise<void>;
+  getSnapCount?: (id: string) => number;
+  onCustomMoveStart?: (decor: DecorBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
+  onCustomResizeStart?: (decor: DecorBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
+  onCustomRotateStart?: (decor: DecorBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
 }
 
 export function DecorsLayer({
@@ -154,6 +162,10 @@ export function DecorsLayer({
   onToggleSelect,
   onPreviewDecor,
   onCommitDecor,
+  getSnapCount,
+  onCustomMoveStart,
+  onCustomResizeStart,
+  onCustomRotateStart,
 }: DecorsLayerProps) {
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -296,9 +308,10 @@ export function DecorsLayer({
           key={decor.id}
           decor={decor}
           selected={isSelected("decor", decor.id)}
-          onPointerDownMove={handleMoveStart}
-          onPointerDownResize={handleResizeStart}
-          onPointerDownRotate={handleRotateStart}
+          snapCount={getSnapCount ? getSnapCount(decor.id) : 0}
+          onPointerDownMove={onCustomMoveStart ?? handleMoveStart}
+          onPointerDownResize={onCustomResizeStart ?? handleResizeStart}
+          onPointerDownRotate={onCustomRotateStart ?? handleRotateStart}
         />
       ))}
     </>

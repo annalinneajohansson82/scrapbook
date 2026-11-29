@@ -23,6 +23,7 @@ export interface NoteNodeProps {
   note: NoteBoardElement;
   selected: boolean;
   editing: boolean;
+  snapCount?: number;
   onStartEdit: (id: string) => void;
   onCommitText: (id: string, text: string) => void;
   onCancelEdit: () => void;
@@ -35,6 +36,7 @@ export function NoteNode({
   note,
   selected,
   editing,
+  snapCount = 0,
   onStartEdit,
   onCommitText,
   onCancelEdit,
@@ -94,6 +96,8 @@ export function NoteNode({
       data-element-id={note.id}
       data-element-kind="note"
       data-selected={selected ? "true" : "false"}
+      data-snapped={snapCount > 0 ? "true" : "false"}
+      data-snap-count={String(snapCount)}
       data-transparent={isTransparent ? "true" : "false"}
       data-font={payload.font}
       data-font-size-pt={String(payload.fontSizePt)}
@@ -199,6 +203,10 @@ export interface NotesLayerProps {
   onStopEdit: () => void;
   onPreviewNote: (id: string, payloadPatch: Partial<NotePayload>) => void;
   onCommitNote: (id: string, payloadPatch: Partial<NotePayload>) => Promise<void>;
+  getSnapCount?: (id: string) => number;
+  onCustomMoveStart?: (note: NoteBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
+  onCustomResizeStart?: (note: NoteBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
+  onCustomRotateStart?: (note: NoteBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
 }
 
 export function NotesLayer({
@@ -214,6 +222,10 @@ export function NotesLayer({
   onStopEdit,
   onPreviewNote,
   onCommitNote,
+  getSnapCount,
+  onCustomMoveStart,
+  onCustomResizeStart,
+  onCustomRotateStart,
 }: NotesLayerProps) {
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -357,6 +369,7 @@ export function NotesLayer({
           note={note}
           selected={isSelected("note", note.id)}
           editing={editingNoteId === note.id}
+          snapCount={getSnapCount ? getSnapCount(note.id) : 0}
           onStartEdit={(id) => {
             onSelectOnly("note", id);
             onStartEdit(id);
@@ -366,9 +379,9 @@ export function NotesLayer({
             void onCommitNote(id, { text });
           }}
           onCancelEdit={onStopEdit}
-          onPointerDownMove={handleMoveStart}
-          onPointerDownResize={handleResizeStart}
-          onPointerDownRotate={handleRotateStart}
+          onPointerDownMove={onCustomMoveStart ?? handleMoveStart}
+          onPointerDownResize={onCustomResizeStart ?? handleResizeStart}
+          onPointerDownRotate={onCustomRotateStart ?? handleRotateStart}
         />
       ))}
     </>

@@ -12,6 +12,8 @@ export interface ContextBarProps {
   renderPlacementControls?: (placement: PlacementWithItem) => ReactNode;
   /** Extension slot for Tickets 06–08 (Note, Section, Arrow, Decor context controls) */
   renderElementControls?: (selectedItems: SelectionItem[]) => ReactNode;
+  /** Snap / Unsnap controls shown for any selection */
+  snapControls?: ReactNode;
 }
 
 export function ContextBar({
@@ -22,6 +24,7 @@ export function ContextBar({
   onRemovePlacements,
   renderPlacementControls,
   renderElementControls,
+  snapControls,
 }: ContextBarProps) {
   if (selectedItems.length === 0) return null;
 
@@ -33,6 +36,7 @@ export function ContextBar({
     return (
       <div className="va-pill va-context-bar" role="toolbar" aria-label="Selection actions">
         {custom}
+        {snapControls}
       </div>
     );
   }
@@ -54,6 +58,8 @@ export function ContextBar({
           {renderPlacementControls(singlePlacement)}
         </>
       )}
+
+      {snapControls}
 
       <span className="va-divider" aria-hidden="true" />
 

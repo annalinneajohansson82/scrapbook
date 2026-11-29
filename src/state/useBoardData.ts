@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { adaptBoardElementsForBg } from "../../shared/domain/inkAdaptation";
+import { isArrowEndpointSnap } from "../../shared/domain/snapGeometry";
 import type {
   Board,
   BoardElement,
+  BoardItemKind,
+  BoardSnap,
   CreateBoardElementInput,
+  CreateBoardSnapInput,
   CreatePlacementInput,
   PageBackground,
   PlacementWithItem,
@@ -419,10 +423,16 @@ export function useBoardData(api: ApiClient) {
       setActiveDetail((prev) => {
         if (!prev) return prev;
         const remaining = prev.placements.filter((p) => !idSet.has(p.id));
+        const remainingSnaps = (prev.snaps ?? []).filter(
+          (s) =>
+            !(s.sourceKind === "placement" && idSet.has(s.sourceId)) &&
+            !(s.targetKind === "placement" && idSet.has(s.targetId)),
+        );
         return {
           ...prev,
           board: { ...prev.board, placementCount: remaining.length },
           placements: remaining,
+          snaps: remainingSnaps,
         };
       });
       if (boardId) {
@@ -616,9 +626,15 @@ export function useBoardData(api: ApiClient) {
       const idSet = new Set(ids);
       setActiveDetail((prev) => {
         if (!prev) return prev;
+        const remainingSnaps = (prev.snaps ?? []).filter(
+          (s) =>
+            !(s.sourceKind !== "placement" && idSet.has(s.sourceId)) &&
+            !(s.targetKind !== "placement" && idSet.has(s.targetId)),
+        );
         return {
           ...prev,
           elements: prev.elements.filter((el) => !idSet.has(el.id)),
+          snaps: remainingSnaps,
         };
       });
       setError(null);
@@ -674,6 +690,197 @@ export function useBoardData(api: ApiClient) {
     [api, bumpLibraryRefresh],
   );
 
+  const patchBoardItemsLocal = useCallback(
+    (
+      placementPatches: Array<{ id: string; patch: Partial<PlacementWithItem> }>,
+      elementPatches: Array<{ id: string; patch: { z?: number; payload?: Record<string, unknown> } }>,
+    ) => {
+      if (placementPatches.length === 0 && elementPatches.length === 0) return;
+      const pMap = new Map(placementPatches.map((entry) => [entry.id, entry.patch]));
+      const eMap = new Map(elementPatches.map((entry) => [entry.id, entry.patch]));
+
+      setActiveDetail((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          placements:
+            pMap.size === 0
+              ? prev.placements
+              : prev.placements.map((p) => {
+                  const patch = pMap.get(p.id);
+                  return patch ? { ...p, ...patch } : p;
+                }),
+          elements:
+            eMap.size === 0
+              ? prev.elements
+              : prev.elements.map((el) => {
+                  const patch = eMap.get(el.id);
+                  if (!patch) return el;
+                  return {
+                    ...el,
+                    ...(patch.z !== undefined ? { z: patch.z } : {}),
+                    ...(patch.payload ? { payload: { ...el.payload, ...patch.payload } } : {}),
+                  } as BoardElement;
+                }),
+        };
+      });
+    },
+    [],
+  );
+
+  const commitBoardItemsBatch = useCallback(
+    async (
+      placementUpdates: Array<{ id: string; input: UpdatePlacementInput }>,
+      elementUpdates: Array<{ id: string; input: UpdateBoardElementInput }>,
+    ) => {
+      if (placementUpdates.length === 0 && elementUpdates.length === 0) return;
+      patchBoardItemsLocal(
+        placementUpdates.map((u) => ({ id: u.id, patch: u.input as Partial<PlacementWithItem> })),
+        elementUpdates.map((u) => ({ id: u.id, patch: u.input })),
+      );
+      setError(null);
+      try {
+        const [pResults, eResults] = await Promise.all([
+          Promise.all(placementUpdates.map((u) => api.updatePlacement(u.id, u.input))),
+          Promise.all(elementUpdates.map((u) => api.updateElement(u.id, u.input))),
+        ]);
+        const pById = new Map(pResults.map((r) => [r.id, r]));
+        const eById = new Map(eResults.map((r) => [r.id, r]));
+        setActiveDetail((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            placements:
+              pById.size === 0
+                ? prev.placements
+                : prev.placements.map((p) => pById.get(p.id) ?? p),
+            elements:
+              eById.size === 0
+                ? prev.elements
+                : prev.elements.map((el) => eById.get(el.id) ?? el),
+          };
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to update board items");
+        await reloadActiveBoard();
+      }
+    },
+    [api, patchBoardItemsLocal, reloadActiveBoard],
+  );
+
+  const createSnap = useCallback(
+    async (input: CreateBoardSnapInput): Promise<BoardSnap | null> => {
+      const boardId = activeDetail?.board.id;
+      if (!boardId) return null;
+      setError(null);
+      try {
+        const created = await api.createSnap(boardId, input);
+        setActiveDetail((prev) => {
+          if (!prev || prev.board.id !== boardId) return prev;
+          const isArrowEnd = isArrowEndpointSnap(created);
+          const filtered = (prev.snaps ?? []).filter((s) => {
+            if (isArrowEnd) {
+              return !(
+                s.sourceKind === "arrow" &&
+                s.sourceId === created.sourceId &&
+                s.sourceAnchor === created.sourceAnchor
+              );
+            }
+            if (isArrowEndpointSnap(s)) return true;
+            const samePair =
+              (s.sourceKind === created.sourceKind &&
+                s.sourceId === created.sourceId &&
+                s.targetKind === created.targetKind &&
+                s.targetId === created.targetId) ||
+              (s.sourceKind === created.targetKind &&
+                s.sourceId === created.targetId &&
+                s.targetKind === created.sourceKind &&
+                s.targetId === created.sourceId);
+            return !samePair;
+          });
+          return {
+            ...prev,
+            snaps: [...filtered, created],
+          };
+        });
+        return created;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to snap items");
+        return null;
+      }
+    },
+    [activeDetail?.board.id, api],
+  );
+
+  const deleteSnap = useCallback(
+    async (id: string) => {
+      setActiveDetail((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          snaps: (prev.snaps ?? []).filter((s) => s.id !== id),
+        };
+      });
+      setError(null);
+      try {
+        await api.deleteSnap(id);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to unsnap items");
+        await reloadActiveBoard();
+      }
+    },
+    [api, reloadActiveBoard],
+  );
+
+  const deleteSnapsByIds = useCallback(
+    async (ids: string[]) => {
+      const unique = Array.from(new Set(ids));
+      if (unique.length === 0) return;
+      const idSet = new Set(unique);
+      setActiveDetail((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          snaps: (prev.snaps ?? []).filter((s) => !idSet.has(s.id)),
+        };
+      });
+      setError(null);
+      try {
+        await Promise.all(unique.map((id) => api.deleteSnap(id)));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to unsnap items");
+        await reloadActiveBoard();
+      }
+    },
+    [api, reloadActiveBoard],
+  );
+
+  const deleteSnapsForItem = useCallback(
+    async (kind: BoardItemKind, itemId: string) => {
+      const boardId = activeDetail?.board.id;
+      if (!boardId) return;
+      setActiveDetail((prev) => {
+        if (!prev || prev.board.id !== boardId) return prev;
+        return {
+          ...prev,
+          snaps: (prev.snaps ?? []).filter(
+            (s) =>
+              !(s.sourceKind === kind && s.sourceId === itemId) &&
+              !(s.targetKind === kind && s.targetId === itemId),
+          ),
+        };
+      });
+      setError(null);
+      try {
+        await api.deleteSnapsForItem(boardId, kind, itemId);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to unsnap item");
+        await reloadActiveBoard();
+      }
+    },
+    [activeDetail?.board.id, api, reloadActiveBoard],
+  );
+
   return {
     boards,
     activeDetail,
@@ -706,5 +913,11 @@ export function useBoardData(api: ApiClient) {
     deleteElements,
     reorderElements,
     promoteNoteElement,
+    patchBoardItemsLocal,
+    commitBoardItemsBatch,
+    createSnap,
+    deleteSnap,
+    deleteSnapsByIds,
+    deleteSnapsForItem,
   };
 }

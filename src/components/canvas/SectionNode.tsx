@@ -66,6 +66,7 @@ export interface SectionNodeProps {
   section: SectionBoardElement;
   selected: boolean;
   editing: boolean;
+  snapCount?: number;
   onStartEdit: (id: string) => void;
   onCommitLabel: (id: string, label: string) => void;
   onCancelEdit: () => void;
@@ -77,6 +78,7 @@ export function SectionNode({
   section,
   selected,
   editing,
+  snapCount = 0,
   onStartEdit,
   onCommitLabel,
   onCancelEdit,
@@ -143,6 +145,8 @@ export function SectionNode({
       data-element-id={section.id}
       data-element-kind="section"
       data-selected={selected ? "true" : "false"}
+      data-snapped={snapCount > 0 ? "true" : "false"}
+      data-snap-count={String(snapCount)}
       data-border-style={payload.borderStyle}
       data-border-color={payload.borderColor}
       data-label-style={payload.labelStyle}
@@ -279,6 +283,9 @@ export interface SectionsLayerProps {
   onStopEdit: () => void;
   onPreviewSection: (id: string, payloadPatch: Partial<SectionPayload>) => void;
   onCommitSection: (id: string, payloadPatch: Partial<SectionPayload>) => Promise<void>;
+  getSnapCount?: (id: string) => number;
+  onCustomMoveStart?: (section: SectionBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
+  onCustomResizeStart?: (section: SectionBoardElement, e: ReactPointerEvent<HTMLElement>) => void;
 }
 
 export function SectionsLayer({
@@ -294,6 +301,9 @@ export function SectionsLayer({
   onStopEdit,
   onPreviewSection,
   onCommitSection,
+  getSnapCount,
+  onCustomMoveStart,
+  onCustomResizeStart,
 }: SectionsLayerProps) {
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -389,6 +399,7 @@ export function SectionsLayer({
           section={section}
           selected={isSelected("section", section.id)}
           editing={editingSectionId === section.id}
+          snapCount={getSnapCount ? getSnapCount(section.id) : 0}
           onStartEdit={(id) => {
             onSelectOnly("section", id);
             onStartEdit(id);
@@ -398,8 +409,8 @@ export function SectionsLayer({
             void onCommitSection(id, { label });
           }}
           onCancelEdit={onStopEdit}
-          onPointerDownMove={handleMoveStart}
-          onPointerDownResize={handleResizeStart}
+          onPointerDownMove={onCustomMoveStart ?? handleMoveStart}
+          onPointerDownResize={onCustomResizeStart ?? handleResizeStart}
         />
       ))}
 

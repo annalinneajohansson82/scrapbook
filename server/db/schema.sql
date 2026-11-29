@@ -69,6 +69,38 @@ CREATE TABLE IF NOT EXISTS board_elements (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS board_snaps (
+  id TEXT PRIMARY KEY,
+  board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  source_kind TEXT NOT NULL CHECK (source_kind IN ('placement', 'note', 'section', 'arrow', 'decor', 'stroke')),
+  source_id TEXT NOT NULL,
+  source_anchor TEXT NOT NULL,
+  target_kind TEXT NOT NULL CHECK (target_kind IN ('placement', 'note', 'section', 'arrow', 'decor', 'stroke')),
+  target_id TEXT NOT NULL,
+  target_anchor TEXT NOT NULL,
+  target_rx REAL NOT NULL DEFAULT 0.5,
+  target_ry REAL NOT NULL DEFAULT 0.5,
+  offset_x REAL NOT NULL DEFAULT 0,
+  offset_y REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_placements_delete_snaps
+AFTER DELETE ON placements
+BEGIN
+  DELETE FROM board_snaps
+  WHERE (source_kind = 'placement' AND source_id = OLD.id)
+     OR (target_kind = 'placement' AND target_id = OLD.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_board_elements_delete_snaps
+AFTER DELETE ON board_elements
+BEGIN
+  DELETE FROM board_snaps
+  WHERE (source_kind = OLD.kind AND source_id = OLD.id)
+     OR (target_kind = OLD.kind AND target_id = OLD.id);
+END;
+
 CREATE INDEX IF NOT EXISTS idx_library_items_created_at
   ON library_items(created_at DESC, id DESC);
 
@@ -86,3 +118,6 @@ CREATE INDEX IF NOT EXISTS idx_placements_item
 
 CREATE INDEX IF NOT EXISTS idx_board_elements_board
   ON board_elements(board_id);
+
+CREATE INDEX IF NOT EXISTS idx_board_snaps_board
+  ON board_snaps(board_id);

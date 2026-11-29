@@ -9,10 +9,12 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import type {
+  BoardElement,
   PageBackground,
   PlacementWithItem,
   UpdatePlacementInput,
 } from "../../../shared/schemas";
+import { getItemBounds } from "../../../shared/domain/snapGeometry";
 import type { CanvasTool } from "../chrome/LeftToolbar";
 import type { SelectionEntityKind, SelectionItem } from "../../state/useSelection";
 import { WHEEL_ZOOM_IN, WHEEL_ZOOM_OUT } from "../../state/useCanvasCamera";
@@ -64,6 +66,22 @@ export interface BoardCanvasProps {
   notesLayer?: ReactNode;
   decorsLayer?: ReactNode;
   svgLayer?: ReactNode;
+  snapOverlayLayer?: ReactNode;
+  /** Optional board elements list so marquee selection includes sections, notes, decors, arrows, and strokes */
+  elements?: BoardElement[];
+  /** Optional snap-aware drag/resize/rotate overrides for Placements */
+  onCustomPlacementMoveStart?: (
+    placement: PlacementWithItem,
+    e: ReactPointerEvent<HTMLElement>,
+  ) => void;
+  onCustomPlacementResizeStart?: (
+    placement: PlacementWithItem,
+    e: ReactPointerEvent<HTMLElement>,
+  ) => void;
+  onCustomPlacementRotateStart?: (
+    placement: PlacementWithItem,
+    e: ReactPointerEvent<HTMLElement>,
+  ) => void;
   /** Optional custom PlacementNode renderer hook for Ticket 04 */
   renderPlacementNode?: (args: {
     placement: PlacementWithItem;
@@ -99,6 +117,11 @@ export function BoardCanvas({
   notesLayer,
   decorsLayer,
   svgLayer,
+  snapOverlayLayer,
+  elements = [],
+  onCustomPlacementMoveStart,
+  onCustomPlacementResizeStart,
+  onCustomPlacementRotateStart,
   renderPlacementNode,
 }: BoardCanvasProps) {
   const [spacePressed, setSpacePressed] = useState(false);
@@ -110,6 +133,8 @@ export function BoardCanvas({
   cameraRef.current = camera;
   const placementsRef = useRef(placements);
   placementsRef.current = placements;
+  const elementsRef = useRef(elements);
+  elementsRef.current = elements;
 
   useEffect(() => {
     function isEditableTarget(target: EventTarget | null): boolean {
@@ -281,6 +306,16 @@ export function BoardCanvas({
           const hit: SelectionItem[] = placementsRef.current
             .filter((p) => rectsIntersect(box, { x: p.x, y: p.y, w: p.w, h: p.h }))
             .map((p) => ({ kind: "placement", id: p.id }));
+          for (const el of elementsRef.current) {
+            const bounds = getItemBounds(
+              { kind: el.kind, id: el.id },
+              placementsRef.current,
+              elementsRef.current,
+            );
+            if (bounds && rectsIntersect(box, bounds)) {
+              hit.push({ kind: el.kind, id: el.id });
+            }
+          }
           onSelectMany(hit);
         }
       }
@@ -498,15 +533,18 @@ export function BoardCanvas({
 
       {placements.map((placement) => {
         const selected = isSelected("placement", placement.id);
+        const moveHandler = onCustomPlacementMoveStart ?? handlePlacementMoveStart;
+        const resizeHandler = onCustomPlacementResizeStart ?? handlePlacementResizeStart;
+        const rotateHandler = onCustomPlacementRotateStart ?? handlePlacementRotateStart;
         if (renderPlacementNode) {
           return (
             <div key={placement.id} style={{ display: "contents" }}>
               {renderPlacementNode({
                 placement,
                 selected,
-                onPointerDownMove: handlePlacementMoveStart,
-                onPointerDownResize: handlePlacementResizeStart,
-                onPointerDownRotate: handlePlacementRotateStart,
+                onPointerDownMove: moveHandler,
+                onPointerDownResize: resizeHandler,
+                onPointerDownRotate: rotateHandler,
               })}
             </div>
           );
@@ -516,9 +554,9 @@ export function BoardCanvas({
             key={placement.id}
             placement={placement}
             selected={selected}
-            onPointerDownMove={handlePlacementMoveStart}
-            onPointerDownResize={handlePlacementResizeStart}
-            onPointerDownRotate={handlePlacementRotateStart}
+            onPointerDownMove={moveHandler}
+            onPointerDownResize={resizeHandler}
+            onPointerDownRotate={rotateHandler}
           />
         );
       })}
@@ -526,6 +564,7 @@ export function BoardCanvas({
       {notesLayer}
       {decorsLayer}
       {svgLayer}
+      {snapOverlayLayer}
     </PaperBackdrop>
   );
 }

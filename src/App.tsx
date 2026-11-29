@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { getDecorDefinition } from "../shared/domain/doodlePaths";
+import { getItemLabel } from "../shared/domain/snapGeometry";
 import {
   adaptInkColorForBg,
   defaultInkForBoard,
@@ -56,7 +57,12 @@ import {
   SectionsLayer,
   type SectionBoardElement,
 } from "./components/canvas/SectionNode";
-import { StrokeLayer, type StrokeBoardElement } from "./components/canvas/StrokeLayer";
+import {
+  StrokeContextControls,
+  StrokeLayer,
+  type StrokeBoardElement,
+} from "./components/canvas/StrokeLayer";
+import { SnapOverlayLayer } from "./components/canvas/SnapOverlayLayer";
 import { ArrowPopover } from "./components/chrome/ArrowPopover";
 import { BackgroundPopover } from "./components/chrome/BackgroundPopover";
 import { ContextBar } from "./components/chrome/ContextBar";
@@ -64,6 +70,7 @@ import { DoodlesPopover, type DecorDragPreview } from "./components/chrome/Doodl
 import { LeftToolbar, type CanvasTool } from "./components/chrome/LeftToolbar";
 import { PenPopover } from "./components/chrome/PenPopover";
 import { SectionContextControls } from "./components/chrome/SectionContextControls";
+import { SnapContextControls } from "./components/chrome/SnapContextControls";
 import { TopBar } from "./components/chrome/TopBar";
 import { ZoomControls } from "./components/chrome/ZoomControls";
 import { LibraryDrawer } from "./components/library/LibraryDrawer";
@@ -71,6 +78,7 @@ import { BookmarkletModal } from "./components/modals/BookmarkletModal";
 import { QuickCaptureModal } from "./components/modals/QuickCaptureModal";
 import { SettingsModal } from "./components/modals/SettingsModal";
 import { useBoardData } from "./state/useBoardData";
+import { useBoardSnapping } from "./state/useBoardSnapping";
 import { useCanvasCamera } from "./state/useCanvasCamera";
 import { useGlobalPaste } from "./state/useGlobalPaste";
 import { usePointerDragToCanvas } from "./state/pointerDrag";
@@ -91,6 +99,7 @@ import "./styles/modals.css";
 import "./styles/notes.css";
 import "./styles/sections.css";
 import "./styles/drawing.css";
+import "./styles/snaps.css";
 
 const ENABLED_TOOLS: CanvasTool[] = ["select", "pan", "section", "note", "arrow", "pen", "decor"];
 const DEFAULT_NOTE_WIDTH = 220;
@@ -130,6 +139,12 @@ export function App({ api = defaultApiClient }: AppProps) {
     deleteElements,
     reorderElements,
     promoteNoteElement,
+    patchBoardItemsLocal,
+    commitBoardItemsBatch,
+    createSnap,
+    deleteSnap,
+    deleteSnapsByIds,
+    deleteSnapsForItem,
   } = useBoardData(api);
 
   const { camera, zoomIn, zoomOut, resetCamera, zoomAtPoint, panBy } = useCanvasCamera();
@@ -325,7 +340,53 @@ export function App({ api = defaultApiClient }: AppProps) {
   const pageBackground = activeBoard?.pageBackground ?? DEFAULT_PAGE_BACKGROUND;
   const placements = activeDetail?.placements ?? [];
   const elements = activeDetail?.elements ?? [];
+  const snaps = activeDetail?.snaps ?? [];
   const activeInkColor = customInkColor ?? defaultInkForBoard(pageBackground);
+
+  const {
+    snapPreview,
+    setSnapPreview,
+    snapPickSource,
+    setSnapPickSource,
+    getSnapCount,
+    getArrowSnapInfo,
+    findPointSnap,
+    handleSnapSelected,
+    handleUnsnapSelected,
+    handleUnsnapSingle,
+    handlePlacementMoveStart,
+    handlePlacementResizeStart,
+    handlePlacementRotateStart,
+    handleSectionMoveStart,
+    handleSectionResizeStart,
+    handleNoteMoveStart,
+    handleNoteResizeStart,
+    handleNoteRotateStart,
+    handleDecorMoveStart,
+    handleDecorResizeStart,
+    handleDecorRotateStart,
+    handleArrowBodyMoveStart,
+    handleArrowEndpointDrag,
+    handleStrokeMoveStart,
+  } = useBoardSnapping({
+    placements,
+    elements,
+    snaps,
+    camera,
+    activeTool,
+    viewportRef,
+    selectedItems,
+    isSelected,
+    selectOnly,
+    toggleSelect,
+    patchBoardItemsLocal,
+    commitBoardItemsBatch,
+    createSnap,
+    deleteSnap,
+    deleteSnapsByIds,
+    deleteSnapsForItem,
+    showToast,
+  });
 
   const prevBoardRef = useRef<{ id: string | null; bg: PageBackground } | null>(null);
 
@@ -573,9 +634,10 @@ export function App({ api = defaultApiClient }: AppProps) {
   const handleClearSelection = useCallback(() => {
     setEditingNoteId(null);
     setEditingSectionId(null);
+    setSnapPickSource(null);
     setBgPopoverOpen(false);
     clearSelection();
-  }, [clearSelection]);
+  }, [clearSelection, setSnapPickSource]);
 
   const handleCanvasToolPointerDown = useCallback(
     (tool: CanvasTool, worldPoint: Point, e: ReactPointerEvent<HTMLDivElement>) => {
@@ -678,8 +740,10 @@ export function App({ api = defaultApiClient }: AppProps) {
           width: 1200,
           height: 800,
         };
-        const x1 = Math.round(worldPoint.x);
-        const y1 = Math.round(worldPoint.y);
+        const emptyExclude = new Set<string>();
+        const startSnap = findPointSnap(worldPoint, emptyExclude, e.altKey);
+        const x1 = startSnap ? startSnap.point.x : Math.round(worldPoint.x);
+        const y1 = startSnap ? startSnap.point.y : Math.round(worldPoint.y);
         let latest: ArrowPayload = {
           x1,
           y1,
@@ -690,16 +754,42 @@ export function App({ api = defaultApiClient }: AppProps) {
           color: activeInkColor,
           brush: arrowBrush,
         };
+        let endSnap = startSnap;
+        if (startSnap) {
+          setSnapPreview({
+            targetKind: startSnap.targetKind,
+            targetId: startSnap.targetId,
+            targetAnchor: startSnap.targetAnchor,
+            targetLabel: startSnap.targetLabel,
+            point: startSnap.point,
+            targetBounds: startSnap.targetBounds,
+          });
+        }
         setDraftArrow(latest);
 
         function onMove(ev: PointerEvent) {
           const endWorld = screenToWorld(ev.clientX, ev.clientY, rect, cameraRef.current);
+          endSnap = findPointSnap(endWorld, emptyExclude, ev.altKey);
+          const nextX2 = endSnap ? endSnap.point.x : Math.round(endWorld.x);
+          const nextY2 = endSnap ? endSnap.point.y : Math.round(endWorld.y);
           latest = {
             ...latest,
-            x2: Math.round(endWorld.x),
-            y2: Math.round(endWorld.y),
+            x2: nextX2,
+            y2: nextY2,
           };
           setDraftArrow(latest);
+          if (endSnap) {
+            setSnapPreview({
+              targetKind: endSnap.targetKind,
+              targetId: endSnap.targetId,
+              targetAnchor: endSnap.targetAnchor,
+              targetLabel: endSnap.targetLabel,
+              point: endSnap.point,
+              targetBounds: endSnap.targetBounds,
+            });
+          } else {
+            setSnapPreview(null);
+          }
         }
 
         function onUp(ev: PointerEvent) {
@@ -707,12 +797,14 @@ export function App({ api = defaultApiClient }: AppProps) {
           window.removeEventListener("pointerup", onUp);
           window.removeEventListener("pointercancel", onUp);
           const endWorld = screenToWorld(ev.clientX, ev.clientY, rect, cameraRef.current);
+          const finalEndSnap = findPointSnap(endWorld, emptyExclude, ev.altKey);
           const finalPayload: ArrowPayload = {
             ...latest,
-            x2: Math.round(endWorld.x),
-            y2: Math.round(endWorld.y),
+            x2: finalEndSnap ? finalEndSnap.point.x : Math.round(endWorld.x),
+            y2: finalEndSnap ? finalEndSnap.point.y : Math.round(endWorld.y),
           };
           setDraftArrow(null);
+          setSnapPreview(null);
 
           if (Math.hypot(finalPayload.x2 - finalPayload.x1, finalPayload.y2 - finalPayload.y1) < 8) {
             return;
@@ -724,6 +816,34 @@ export function App({ api = defaultApiClient }: AppProps) {
               payload: finalPayload,
             });
             if (created) {
+              if (startSnap) {
+                await createSnap({
+                  sourceKind: "arrow",
+                  sourceId: created.id,
+                  sourceAnchor: "start",
+                  targetKind: startSnap.targetKind,
+                  targetId: startSnap.targetId,
+                  targetAnchor: startSnap.targetAnchor,
+                  targetRx: startSnap.targetRx,
+                  targetRy: startSnap.targetRy,
+                  offsetX: 0,
+                  offsetY: 0,
+                });
+              }
+              if (finalEndSnap) {
+                await createSnap({
+                  sourceKind: "arrow",
+                  sourceId: created.id,
+                  sourceAnchor: "end",
+                  targetKind: finalEndSnap.targetKind,
+                  targetId: finalEndSnap.targetId,
+                  targetAnchor: finalEndSnap.targetAnchor,
+                  targetRx: finalEndSnap.targetRx,
+                  targetRy: finalEndSnap.targetRy,
+                  offsetX: 0,
+                  offsetY: 0,
+                });
+              }
               selectOnly("arrow", created.id);
               setActiveTool("select");
             }
@@ -790,7 +910,18 @@ export function App({ api = defaultApiClient }: AppProps) {
         window.addEventListener("pointercancel", onUp);
       }
     },
-    [activeInkColor, arrowBrush, arrowStyle, createElement, pageBackground, penBrush, selectOnly],
+    [
+      activeInkColor,
+      arrowBrush,
+      arrowStyle,
+      createElement,
+      createSnap,
+      findPointSnap,
+      pageBackground,
+      penBrush,
+      selectOnly,
+      setSnapPreview,
+    ],
   );
 
   const handlePreviewNote = useCallback(
@@ -849,6 +980,13 @@ export function App({ api = defaultApiClient }: AppProps) {
     [updateElement],
   );
 
+  const handleCommitStroke = useCallback(
+    async (id: string, payloadPatch: Partial<StrokePayload>) => {
+      await updateElement(id, { payload: payloadPatch });
+    },
+    [updateElement],
+  );
+
   const handlePlaceDecorAt = useCallback(
     async (kind: DecorKind, worldPoint: Point) => {
       const def = getDecorDefinition(kind);
@@ -900,6 +1038,13 @@ export function App({ api = defaultApiClient }: AppProps) {
     [clearSelection, deleteElements],
   );
 
+  const selectedPlacementIdsRef = useRef(selectedPlacementIds);
+  selectedPlacementIdsRef.current = selectedPlacementIds;
+  const selectedElementIdsRef = useRef(selectedElementIds);
+  selectedElementIdsRef.current = selectedElementIds;
+  const snapPickSourceRef = useRef(snapPickSource);
+  snapPickSourceRef.current = snapPickSource;
+
   useEffect(() => {
     function isEditableTarget(target: EventTarget | null): boolean {
       if (!(target instanceof HTMLElement)) return false;
@@ -911,19 +1056,25 @@ export function App({ api = defaultApiClient }: AppProps) {
       if (isEditableTarget(e.target)) return;
 
       if (e.key === "Delete" || e.key === "Backspace") {
-        if (selectedPlacementIds.length > 0 || selectedElementIds.length > 0) {
+        const pIds = selectedPlacementIdsRef.current;
+        const eIds = selectedElementIdsRef.current;
+        if (pIds.length > 0 || eIds.length > 0) {
           e.preventDefault();
-          if (selectedPlacementIds.length > 0) {
-            void handleRemovePlacements(selectedPlacementIds);
+          if (pIds.length > 0) {
+            void handleRemovePlacements(pIds);
           }
-          if (selectedElementIds.length > 0) {
-            void handleRemoveElements(selectedElementIds);
+          if (eIds.length > 0) {
+            void handleRemoveElements(eIds);
           }
         }
         return;
       }
 
       if (e.key === "Escape") {
+        if (snapPickSourceRef.current) {
+          setSnapPickSource(null);
+          return;
+        }
         handleClearSelection();
         setActiveTool("select");
         return;
@@ -940,13 +1091,7 @@ export function App({ api = defaultApiClient }: AppProps) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    handleClearSelection,
-    handleRemoveElements,
-    handleRemovePlacements,
-    selectedElementIds,
-    selectedPlacementIds,
-  ]);
+  }, [handleClearSelection, handleRemoveElements, handleRemovePlacements, setSnapPickSource]);
 
   return (
     <main className="scrapbook-shell" data-active-ink={activeInkColor}>
@@ -1022,6 +1167,23 @@ export function App({ api = defaultApiClient }: AppProps) {
         onBringForward={(ids) => void reorderPlacements(ids, "forward")}
         onSendBackward={(ids) => void reorderPlacements(ids, "backward")}
         onRemovePlacements={(ids) => void handleRemovePlacements(ids)}
+        snapControls={
+          <SnapContextControls
+            selectedItems={selectedItems}
+            snaps={snaps}
+            placements={placements}
+            elements={elements}
+            snapPickActive={snapPickSource !== null}
+            onStartSnapPick={() => {
+              if (selectedItems.length === 1) {
+                setSnapPickSource(selectedItems[0]);
+              }
+            }}
+            onCancelSnapPick={() => setSnapPickSource(null)}
+            onSnapSelected={() => void handleSnapSelected()}
+            onUnsnapSelected={() => void handleUnsnapSelected()}
+          />
+        }
         renderPlacementControls={(placement) => (
           <>
             <PlacementFrameControls
@@ -1106,6 +1268,18 @@ export function App({ api = defaultApiClient }: AppProps) {
             );
           }
 
+          if (items.length === 1 && items[0].kind === "stroke") {
+            const stroke = strokeElements.find((s) => s.id === items[0].id);
+            if (!stroke) return null;
+            return (
+              <StrokeContextControls
+                stroke={stroke}
+                onUpdateStroke={(id, patch) => void handleCommitStroke(id, patch)}
+                onRemoveStroke={(id) => void handleRemoveElements([id])}
+              />
+            );
+          }
+
           if (items.length > 1) {
             return (
               <>
@@ -1171,12 +1345,29 @@ export function App({ api = defaultApiClient }: AppProps) {
         }
       />
 
+      {snapPickSource && (
+        <div className="snap-pick-banner" role="status" data-testid="snap-pick-banner">
+          <span>
+            Click any other item to snap{" "}
+            <strong>{getItemLabel(snapPickSource, placements, elements)}</strong> to it
+          </span>
+          <button
+            type="button"
+            className="va-pill-btn"
+            onClick={() => setSnapPickSource(null)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       <BoardCanvas
         viewportRef={viewportRef}
         pageBackground={pageBackground}
         camera={camera}
         activeTool={activeTool}
         placements={placements}
+        elements={elements}
         isSelected={isSelected}
         selectedPlacementIds={selectedPlacementIds}
         onSelectOnly={selectOnly}
@@ -1187,6 +1378,9 @@ export function App({ api = defaultApiClient }: AppProps) {
         onZoomAtPoint={zoomAtPoint}
         onPreviewPlacements={patchPlacementsLocalBatch}
         onCommitPlacements={updatePlacementsBatch}
+        onCustomPlacementMoveStart={handlePlacementMoveStart}
+        onCustomPlacementResizeStart={handlePlacementResizeStart}
+        onCustomPlacementRotateStart={handlePlacementRotateStart}
         onDropFiles={(files, worldPoint) => void handleDropFilesOnCanvas(files, worldPoint)}
         renderPlacementNode={({
           placement,
@@ -1198,6 +1392,7 @@ export function App({ api = defaultApiClient }: AppProps) {
           <PlacementNode
             placement={placement}
             selected={selected}
+            snapCount={getSnapCount("placement", placement.id)}
             onPointerDownMove={onPointerDownMove}
             onPointerDownResize={onPointerDownResize}
             onPointerDownRotate={onPointerDownRotate}
@@ -1222,6 +1417,9 @@ export function App({ api = defaultApiClient }: AppProps) {
             onStopEdit={() => setEditingSectionId(null)}
             onPreviewSection={handlePreviewSection}
             onCommitSection={handleCommitSection}
+            getSnapCount={(id) => getSnapCount("section", id)}
+            onCustomMoveStart={handleSectionMoveStart}
+            onCustomResizeStart={handleSectionResizeStart}
           />
         }
         notesLayer={
@@ -1238,6 +1436,10 @@ export function App({ api = defaultApiClient }: AppProps) {
             onStopEdit={() => setEditingNoteId(null)}
             onPreviewNote={handlePreviewNote}
             onCommitNote={handleCommitNote}
+            getSnapCount={(id) => getSnapCount("note", id)}
+            onCustomMoveStart={handleNoteMoveStart}
+            onCustomResizeStart={handleNoteResizeStart}
+            onCustomRotateStart={handleNoteRotateStart}
           />
         }
         decorsLayer={
@@ -1251,11 +1453,22 @@ export function App({ api = defaultApiClient }: AppProps) {
             onToggleSelect={toggleSelect}
             onPreviewDecor={handlePreviewDecor}
             onCommitDecor={handleCommitDecor}
+            getSnapCount={(id) => getSnapCount("decor", id)}
+            onCustomMoveStart={handleDecorMoveStart}
+            onCustomResizeStart={handleDecorResizeStart}
+            onCustomRotateStart={handleDecorRotateStart}
           />
         }
         svgLayer={
           <>
-            <StrokeLayer strokes={strokeElements} draftStroke={draftStroke} />
+            <StrokeLayer
+              strokes={strokeElements}
+              draftStroke={draftStroke}
+              activeTool={activeTool}
+              isSelected={isSelected}
+              onPointerDownMove={handleStrokeMoveStart}
+              getSnapCount={(id) => getSnapCount("stroke", id)}
+            />
             <ArrowLayer
               arrows={arrowElements}
               draftArrow={draftArrow}
@@ -1266,8 +1479,21 @@ export function App({ api = defaultApiClient }: AppProps) {
               onToggleSelect={toggleSelect}
               onPreviewArrow={handlePreviewArrow}
               onCommitArrow={handleCommitArrow}
+              getArrowSnapInfo={getArrowSnapInfo}
+              onCustomBodyPointerDown={handleArrowBodyMoveStart}
+              onCustomEndpointPointerDown={handleArrowEndpointDrag}
             />
           </>
+        }
+        snapOverlayLayer={
+          <SnapOverlayLayer
+            preview={snapPreview}
+            snaps={snaps}
+            selectedItems={selectedItems}
+            placements={placements}
+            elements={elements}
+            onUnsnap={(snapId) => void handleUnsnapSingle(snapId)}
+          />
         }
         emptyHint={
           activeBoard &&
