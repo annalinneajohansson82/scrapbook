@@ -53,7 +53,6 @@ export function SnapContextControls({
 
     return (
       <>
-        <span className="va-divider" aria-hidden="true" />
         {snapPickActive ? (
           <button
             type="button"
@@ -66,7 +65,7 @@ export function SnapContextControls({
         ) : (
           <button
             type="button"
-            className="va-pill-btn"
+            className="va-pill-btn primary"
             disabled={!canSnapToAnother}
             onClick={onStartSnapPick}
             title="Click another item on the board to snap together"
@@ -89,6 +88,7 @@ export function SnapContextControls({
             Unsnap{snapCount > 1 ? ` (${snapCount})` : ""}
           </button>
         )}
+        <span className="va-divider" aria-hidden="true" />
       </>
     );
   }
@@ -103,10 +103,9 @@ export function SnapContextControls({
 
   return (
     <>
-      <span className="va-divider" aria-hidden="true" />
       <button
         type="button"
-        className="va-pill-btn"
+        className="va-pill-btn primary"
         onClick={onSnapSelected}
         title="Snap selected items together"
       >
@@ -123,6 +122,7 @@ export function SnapContextControls({
           Unsnap
         </button>
       )}
+      <span className="va-divider" aria-hidden="true" />
     </>
   );
 }

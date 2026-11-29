@@ -171,10 +171,12 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
-  max-width: 92vw;
+  max-width: min(92vw, 1100px);
   flex-wrap: wrap;
   justify-content: center;
+  overflow: visible;
   gap: 4px;
+  row-gap: 6px;
   padding: 5px 8px;
 }
 
