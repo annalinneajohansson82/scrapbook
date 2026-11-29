@@ -32,11 +32,11 @@ export function ContextBar({
 
   if (!onlyPlacements) {
     const custom = renderElementControls?.(selectedItems);
-    if (!custom) return null;
+    if (!custom && !snapControls) return null;
     return (
       <div className="va-pill va-context-bar" role="toolbar" aria-label="Selection actions">
-        {custom}
         {snapControls}
+        {custom}
       </div>
     );
   }
@@ -46,6 +46,8 @@ export function ContextBar({
 
   return (
     <div className="va-pill va-context-bar" role="toolbar" aria-label="Selection actions">
+      {snapControls}
+
       <span className="va-context-title">
         {singlePlacement
           ? singlePlacement.libraryItem.title
@@ -58,8 +60,6 @@ export function ContextBar({
           {renderPlacementControls(singlePlacement)}
         </>
       )}
-
-      {snapControls}
 
       <span className="va-divider" aria-hidden="true" />
 
