@@ -85,6 +85,7 @@ import { usePointerDragToCanvas } from "./state/pointerDrag";
 import { useSelection } from "./state/useSelection";
 import {
   computeDefaultCardSize,
+  computePastedNoteSize,
   getViewportCenterWorld,
   screenToWorld,
   type Point,
@@ -232,6 +233,67 @@ export function App({ api = defaultApiClient }: AppProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLElement | null>(null);
   const quickAddCascadeRef = useRef(0);
+  const lastCanvasPointerRef = useRef<{ x: number; y: number } | null>(null);
+  const pasteCascadeRef = useRef(0);
+
+  useEffect(() => {
+    function handlePointerMove(e: PointerEvent) {
+      const viewport = viewportRef.current;
+      if (!viewport) {
+        lastCanvasPointerRef.current = null;
+        return;
+      }
+
+      const rect = viewport.getBoundingClientRect();
+      let insideViewport = false;
+      if (rect.width > 0 && rect.height > 0) {
+        insideViewport =
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom;
+        if (insideViewport && drawerRef.current) {
+          const drawerRect = drawerRef.current.getBoundingClientRect();
+          if (
+            drawerRect.width > 0 &&
+            drawerRect.height > 0 &&
+            e.clientX >= drawerRect.left &&
+            e.clientX <= drawerRect.right &&
+            e.clientY >= drawerRect.top &&
+            e.clientY <= drawerRect.bottom
+          ) {
+            insideViewport = false;
+          }
+        }
+      } else {
+        insideViewport = e.target instanceof Node && viewport.contains(e.target);
+      }
+
+      if (!insideViewport) {
+        lastCanvasPointerRef.current = null;
+        return;
+      }
+
+      const prev = lastCanvasPointerRef.current;
+      if (!prev || Math.hypot(e.clientX - prev.x, e.clientY - prev.y) > 4) {
+        pasteCascadeRef.current = 0;
+      }
+      lastCanvasPointerRef.current = { x: e.clientX, y: e.clientY };
+    }
+
+    function handlePointerClear() {
+      lastCanvasPointerRef.current = null;
+    }
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("blur", handlePointerClear);
+    document.documentElement.addEventListener("mouseleave", handlePointerClear);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("blur", handlePointerClear);
+      document.documentElement.removeEventListener("mouseleave", handlePointerClear);
+    };
+  }, []);
 
   const handleDropLibraryItem = useCallback(
     async (item: LibraryItem, worldPoint: Point) => {
@@ -438,23 +500,47 @@ export function App({ api = defaultApiClient }: AppProps) {
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
 
+  const getPasteAnchorWorld = useCallback((): Point => {
+    const offset = (pasteCascadeRef.current % 6) * 24;
+    pasteCascadeRef.current += 1;
+
+    const pointer = lastCanvasPointerRef.current;
+    if (pointer) {
+      const rect = viewportRef.current?.getBoundingClientRect() ?? {
+        left: 0,
+        top: 0,
+        width: 1200,
+        height: 800,
+      };
+      const world = screenToWorld(pointer.x, pointer.y, rect, cameraRef.current);
+      return { x: world.x + offset, y: world.y + offset };
+    }
+
+    const center = getViewportCenter();
+    return { x: center.x + offset, y: center.y + offset };
+  }, [getViewportCenter]);
+
   const handlePasteImageFiles = useCallback(
     async (files: File[]) => {
       if (!activeBoard || files.length === 0) return;
       setError(null);
       try {
-        const center = getViewportCenter();
+        const anchor = getPasteAnchorWorld();
         const res = await api.uploadLibraryFiles(files, {
           boardId: activeBoard.id,
-          x: Math.round(center.x - 120),
-          y: Math.round(center.y - 120),
+          x: Math.round(anchor.x - 120),
+          y: Math.round(anchor.y - 120),
         });
         if (res.placements && res.placements.length > 0) {
           appendPlacementsLocal(res.placements);
           selectOnly("placement", res.placements[0].id);
         }
         bumpLibraryRefresh();
-        showToast(`Pasted "${res.item.title}" to Library & Board`);
+        showToast(
+          res.items.length === 1
+            ? `Pasted "${res.item.title}" to Library & Board`
+            : `Pasted ${res.items.length} images to Library & Board`,
+        );
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to paste image");
       }
@@ -464,7 +550,7 @@ export function App({ api = defaultApiClient }: AppProps) {
       api,
       appendPlacementsLocal,
       bumpLibraryRefresh,
-      getViewportCenter,
+      getPasteAnchorWorld,
       selectOnly,
       setError,
       showToast,
@@ -476,33 +562,34 @@ export function App({ api = defaultApiClient }: AppProps) {
       if (!activeBoard) return;
       setError(null);
       try {
-        const center = getViewportCenter();
+        const anchor = getPasteAnchorWorld();
         const result = await api.capture({
           url,
           boardId: activeBoard.id,
-          x: Math.round(center.x - 120),
-          y: Math.round(center.y - 100),
+          x: Math.round(anchor.x - 120),
+          y: Math.round(anchor.y - 100),
         });
         handleCaptured(result);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to capture pasted URL");
       }
     },
-    [activeBoard, api, getViewportCenter, handleCaptured, setError],
+    [activeBoard, api, getPasteAnchorWorld, handleCaptured, setError],
   );
 
   const handlePasteText = useCallback(
     async (text: string) => {
       if (!activeBoard) return;
-      const center = getViewportCenter();
+      const anchor = getPasteAnchorWorld();
       const dark = isBoardDark(pageBackground);
+      const size = computePastedNoteSize(text, 18);
       const created = await createElement({
         kind: "note",
         payload: {
-          x: Math.round(center.x - DEFAULT_NOTE_WIDTH / 2),
-          y: Math.round(center.y - DEFAULT_NOTE_HEIGHT / 2),
-          w: DEFAULT_NOTE_WIDTH,
-          h: Math.max(DEFAULT_NOTE_HEIGHT, 150),
+          x: Math.round(anchor.x - size.w / 2),
+          y: Math.round(anchor.y - size.h / 2),
+          w: size.w,
+          h: size.h,
           rotation: 0,
           text,
           font: "hand",
@@ -516,7 +603,7 @@ export function App({ api = defaultApiClient }: AppProps) {
         showToast("Pasted note onto Board");
       }
     },
-    [activeBoard, createElement, getViewportCenter, pageBackground, selectOnly, showToast],
+    [activeBoard, createElement, getPasteAnchorWorld, pageBackground, selectOnly, showToast],
   );
 
   const handleDropFilesOnCanvas = useCallback(

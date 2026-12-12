@@ -106,3 +106,41 @@ export function computeDefaultCardSize(item: {
   }
   return { w: 240, h: 240 };
 }
+
+export function computePastedNoteSize(
+  text: string,
+  fontSizePt = 18,
+): { w: number; h: number } {
+  const MIN_W = 220;
+  const MAX_W = 440;
+  const MIN_H = 130;
+  const MAX_H = 520;
+
+  const trimmed = text.trim();
+  if (!trimmed) return { w: MIN_W, h: MIN_H };
+
+  const lines = trimmed.split(/\r?\n/);
+  const longestLine = lines.reduce((max, line) => Math.max(max, line.length), 0);
+
+  const fontPx = fontSizePt * (96 / 72);
+  const lineHeight = fontPx * 1.28;
+  const avgCharW = fontPx * 0.48;
+
+  let w: number;
+  if (trimmed.length <= 80 && longestLine <= 40) {
+    w = Math.max(MIN_W, Math.min(260, Math.ceil(longestLine * avgCharW + 44)));
+  } else if (trimmed.length <= 220) {
+    w = 320;
+  } else {
+    w = Math.min(MAX_W, Math.max(360, Math.ceil(Math.min(longestLine, 60) * avgCharW + 44)));
+  }
+
+  const charsPerLine = Math.max(16, Math.floor((w - 36) / avgCharW));
+  let totalLines = 0;
+  for (const line of lines) {
+    totalLines += Math.max(1, Math.ceil(line.length / charsPerLine));
+  }
+
+  const h = Math.max(MIN_H, Math.min(MAX_H, Math.ceil(totalLines * lineHeight + 40)));
+  return { w, h };
+}
