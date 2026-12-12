@@ -75,6 +75,78 @@ function extractClipboardImageFiles(clipboardData: DataTransfer): File[] {
   return collected;
 }
 
+function dataUrlToImageFile(dataUrl: string, index = 0): File | null {
+  const match = /^data:(image\/[a-z0-9.+-]+)(?:;charset=[^;,]+)?(;base64)?,(.*)$/i.exec(
+    dataUrl.trim(),
+  );
+  if (!match) return null;
+
+  const mimeType = match[1].toLowerCase();
+  const isBase64 = Boolean(match[2]);
+  const payload = match[3] ?? "";
+
+  try {
+    let bytes: Uint8Array<ArrayBuffer>;
+    if (isBase64) {
+      const binary = atob(payload.replace(/\s+/g, ""));
+      bytes = new Uint8Array(new ArrayBuffer(binary.length));
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+    } else {
+      const decoded = decodeURIComponent(payload);
+      const encoded = new TextEncoder().encode(decoded);
+      bytes = new Uint8Array(new ArrayBuffer(encoded.byteLength));
+      bytes.set(encoded);
+    }
+
+    const ext = MIME_TO_EXT[mimeType] ?? "png";
+    return new File([bytes], `pasted-image-${index + 1}.${ext}`, { type: mimeType });
+  } catch {
+    return null;
+  }
+}
+
+export type ExtractedHtmlImage =
+  | { kind: "files"; files: File[] }
+  | { kind: "url"; url: string };
+
+export function extractImageFromHtml(html: string): ExtractedHtmlImage | null {
+  if (!html || !/<img\b/i.test(html)) return null;
+
+  if (typeof DOMParser === "undefined") return null;
+
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const visibleText = (doc.body?.textContent ?? "").trim();
+  if (visibleText.length > 0) {
+    // Rich HTML containing actual text alongside images should paste as text, not discard the text.
+    return null;
+  }
+
+  const imgs = Array.from(doc.querySelectorAll("img"));
+  const files: File[] = [];
+  let firstHttpUrl: string | null = null;
+
+  for (const img of imgs) {
+    const src = img.getAttribute("src")?.trim();
+    if (!src) continue;
+    if (src.toLowerCase().startsWith("data:image/")) {
+      const file = dataUrlToImageFile(src, files.length);
+      if (file) files.push(file);
+    } else if (!firstHttpUrl && isSingleHttpUrl(src)) {
+      firstHttpUrl = src;
+    }
+  }
+
+  if (files.length > 0) {
+    return { kind: "files", files };
+  }
+  if (firstHttpUrl) {
+    return { kind: "url", url: firstHttpUrl };
+  }
+  return null;
+}
+
 export function useGlobalPaste({
   disabled = false,
   onPasteImageFiles,
@@ -102,17 +174,31 @@ export function useGlobalPaste({
         return;
       }
 
+      const html = clipboard.getData("text/html");
       const text = clipboard.getData("text/plain");
-      if (!text || !text.trim()) return;
+      const trimmedText = text?.trim() ?? "";
 
-      if (isSingleHttpUrl(text)) {
+      const htmlImage = extractImageFromHtml(html);
+      if (htmlImage && (!trimmedText || isSingleHttpUrl(trimmedText))) {
         e.preventDefault();
-        void callbacksRef.current.onPasteUrl(text.trim());
+        if (htmlImage.kind === "files") {
+          void callbacksRef.current.onPasteImageFiles(htmlImage.files);
+        } else {
+          void callbacksRef.current.onPasteUrl(htmlImage.url);
+        }
+        return;
+      }
+
+      if (!trimmedText) return;
+
+      if (isSingleHttpUrl(trimmedText)) {
+        e.preventDefault();
+        void callbacksRef.current.onPasteUrl(trimmedText);
         return;
       }
 
       e.preventDefault();
-      void callbacksRef.current.onPasteText(text.trim());
+      void callbacksRef.current.onPasteText(trimmedText);
     }
 
     window.addEventListener("paste", handlePaste);

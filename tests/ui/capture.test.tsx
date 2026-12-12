@@ -284,4 +284,106 @@ describe("Capture, Global Paste, Canvas File Drop & Bookmarklet UI Seam", () => 
     expect(Number(reloadedEl.getAttribute("data-x"))).toBe(300);
     expect(Number(reloadedEl.getAttribute("data-y"))).toBe(240);
   });
+
+  it("pastes at cursor coordinates with cascade offset, auto-sizes long notes, and handles HTML-only <img> clipboard payloads", async () => {
+    mountApp();
+
+    const viewport = await screen.findByTestId("board-paper");
+    viewport.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        top: 0,
+        width: 1200,
+        height: 800,
+        right: 1200,
+        bottom: 800,
+        x: 0,
+        y: 0,
+        toJSON() {},
+      }) as DOMRect;
+
+    function dispatchRichPaste(clipboardData: {
+      files?: File[];
+      text?: string;
+      html?: string;
+    }) {
+      const event = new Event("paste", { bubbles: true, cancelable: true }) as Event & {
+        clipboardData: {
+          files: File[];
+          items: Array<{ kind: string; type: string; getAsFile: () => File | null }>;
+          getData: (type: string) => string;
+        };
+      };
+      const files = clipboardData.files ?? [];
+      Object.defineProperty(event, "clipboardData", {
+        value: {
+          files,
+          items: files.map((file) => ({
+            kind: "file",
+            type: file.type,
+            getAsFile: () => file,
+          })),
+          getData: (type: string) => {
+            if (type === "text/plain") return clipboardData.text ?? "";
+            if (type === "text/html") return clipboardData.html ?? "";
+            return "";
+          },
+        },
+      });
+      fireEvent(window, event);
+    }
+
+    // Move pointer over canvas at (400, 300) and paste an image -> placed centered at (400, 300) -> (280, 180)
+    fireEvent.pointerMove(viewport, { clientX: 400, clientY: 300 });
+    const firstImg = new File([TINY_PNG_BYTES], "cursor-one.png", { type: "image/png" });
+    dispatchRichPaste({ files: [firstImg] });
+
+    const firstEl = await screen.findByRole("group", { name: /placement: cursor-one/i });
+    expect(Number(firstEl.getAttribute("data-x"))).toBe(280);
+    expect(Number(firstEl.getAttribute("data-y"))).toBe(180);
+
+    // Second paste without moving cursor -> cascades by (+24, +24) -> (304, 204)
+    const secondImg = new File([TINY_PNG_BYTES], "cursor-two.png", { type: "image/png" });
+    dispatchRichPaste({ files: [secondImg] });
+
+    const secondEl = await screen.findByRole("group", { name: /placement: cursor-two/i });
+    expect(Number(secondEl.getAttribute("data-x"))).toBe(304);
+    expect(Number(secondEl.getAttribute("data-y"))).toBe(204);
+
+    // Long pasted text auto-sizes larger than the default 220x150 note
+    const longText = [
+      "First paragraph of a longer journal excerpt about linen paper textures, walnut ink, and layered collage.",
+      "Second paragraph exploring warm ochre washes alongside pressed botanicals and torn kraft strips.",
+      "Third paragraph noting binding stitches and archival adhesive tests for the autumn spread.",
+    ].join("\n\n");
+    dispatchRichPaste({ text: longText });
+
+    const longNote = await screen.findByRole("group", {
+      name: /note: first paragraph of a longer journal/i,
+    });
+    expect(Number(longNote.getAttribute("data-w"))).toBeGreaterThanOrEqual(360);
+    expect(Number(longNote.getAttribute("data-h"))).toBeGreaterThanOrEqual(240);
+
+    // HTML-only <img src="https://..."> paste -> captured as image placement
+    dispatchRichPaste({
+      html: '<meta charset="utf-8"><img src="https://images.example.test/botanical-sketch.png" alt="Botanical" />',
+      text: "",
+    });
+    await screen.findByRole("group", { name: /placement: botanical-sketch/i });
+
+    // HTML-only <img src="data:image/png;base64,..."> paste -> uploaded as file placement
+    const base64Png = Buffer.from(TINY_PNG_BYTES).toString("base64");
+    dispatchRichPaste({
+      html: `<img src="data:image/png;base64,${base64Png}" />`,
+      text: "",
+    });
+    await screen.findByRole("group", { name: /placement: pasted-image-1/i });
+
+    // Rich HTML with both text and an inline <img> -> keeps text as a Note instead of discarding it
+    dispatchRichPaste({
+      html: '<p>Keep this prose <img src="https://images.example.test/botanical-sketch.png" /></p>',
+      text: "Keep this prose",
+    });
+    expect(await screen.findByText("Keep this prose")).toBeInTheDocument();
+  });
 });
